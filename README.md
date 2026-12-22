@@ -14,15 +14,24 @@ The API itself is so simple that it can easily be used even without an SDK: [doc
 
 ## Quickstart
 
-`Package.swift`:
+In `Package.swift`, add the package to `dependencies`:
 
 ```swift
 .package(url: "https://github.com/AudDMusic/audd-swift", from: "1.6.0"),
 ```
 
+and its product to your target's `dependencies`:
+
+```swift
+.product(name: "AudD", package: "audd-swift"),
+```
+
+For macOS, your package also needs `platforms: [.macOS(.v12)]` or later. In Xcode, choose
+**File → Add Package Dependencies…** and paste `https://github.com/AudDMusic/audd-swift`.
+
 Get your API token at [dashboard.audd.io](https://dashboard.audd.io). The first 300 requests are free.
 
-Add `"AudD"` to your target's `dependencies`, then recognize from a URL:
+Recognize from a URL:
 
 ```swift
 import AudD

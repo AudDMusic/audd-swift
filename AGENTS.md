@@ -62,7 +62,7 @@ AUDD_OPENAPI_FIXTURES=../audd-openapi/fixtures swift test --filter 'Contract'
 .package(url: "https://github.com/AudDMusic/audd-swift", from: "1.6.0"),
 ```
 
-Add `"AudD"` to the target's `dependencies`. From the README:
+Add `.product(name: "AudD", package: "audd-swift")` to the target's `dependencies`; for macOS, the package also needs `platforms: [.macOS(.v12)]` or later. From the README:
 
 ```swift
 import AudD
