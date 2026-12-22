@@ -239,7 +239,7 @@ public actor AudD {
     ///
     /// An `http(s)://` string is sent as `.url(...)` for the server to fetch.
     /// A `file://` URL or a path to an existing file is uploaded as
-    /// `.file(...)`. A path that doesn't exist throws
+    /// `.file(...)`. Anything else, such as a mistyped path, throws
     /// ``AudDError/invalidArgument(_:)`` before anything is sent.
     @discardableResult
     public func recognize(
@@ -262,7 +262,7 @@ public actor AudD {
     /// - Parameters:
     ///   - source: URL, file path, raw bytes, or stream.
     ///   - returnMetadata: optional list of metadata sources to fetch (apple_music,
-    ///     spotify, deezer, napster, musicbrainz).
+    ///     spotify, deezer, musicbrainz).
     ///   - market: ISO country code (default server-side: us).
     ///   - extraParameters: additional form fields the typed params don't cover.
     ///     Typed params win on collision.
@@ -314,7 +314,7 @@ public actor AudD {
 
         do {
             let body = try decodeOrThrow(envelope)
-            guard let result = body["result"], !(result is NSNull) else {
+            guard let result = body["result"] as? [String: Any] else {
                 return nil
             }
             return try decode(RecognitionResult.self, from: result)
@@ -411,23 +411,19 @@ public actor AudD {
 
         do {
             let body = try decodeOrThrow(envelope)
-            guard let resultAny = body["result"] else {
-                return []
-            }
-            if resultAny is NSNull { return [] }
-            guard let chunks = resultAny as? [[String: Any]] else { return [] }
+            guard let chunks = body["result"] as? [Any] else { return [] }
             var matches: [EnterpriseMatch] = []
-            for chunk in chunks {
+            for chunk in chunks.compactMap({ $0 as? [String: Any] }) {
                 let chunkResult = try decode(EnterpriseChunkResult.self, from: chunk)
                 // The chunk `offset` is the fragment's position in the user's
                 // file. Anchor each song's fragment-relative ms offsets to it so
                 // callers get an absolute position in seconds. `nil` base ⇒ leave
                 // the per-song seconds nil.
-                let base = offsetToSeconds(chunkResult.offset)
+                let baseMs = offsetToSeconds(chunkResult.offset).map { ($0 * 1000).rounded() }
                 for var song in chunkResult.songs {
-                    if let base {
-                        song.startSeconds = base + Double(song.startOffset ?? 0) / 1000
-                        song.endSeconds = base + Double(song.endOffset ?? 0) / 1000
+                    if let baseMs {
+                        song.startSeconds = (baseMs + Double(song.startOffset ?? 0)) / 1000
+                        song.endSeconds = (baseMs + Double(song.endOffset ?? 0)) / 1000
                     }
                     matches.append(song)
                 }
@@ -518,15 +514,9 @@ func sourceForString(_ value: String) throws -> Source {
     if FileManager.default.fileExists(atPath: path) {
         return .file(URL(fileURLWithPath: path))
     }
-    if value.hasPrefix("/") || value.hasPrefix("~") || value.hasPrefix("./") || value.hasPrefix("../") {
-        throw AudDError.invalidArgument(
-            "No file at \(value). Pass an http(s) URL, or the path of an existing file."
-        )
-    }
-    guard let url = URL(string: value) else {
-        throw AudDError.invalidArgument("\(value) is not a valid URL")
-    }
-    return .url(url)
+    throw AudDError.invalidArgument(
+        "No file at \(value). Pass an http(s) URL, or the path of an existing file."
+    )
 }
 
 // MARK: - Decoding helpers (file-private to module)
@@ -605,12 +595,9 @@ func decodeOrThrow(_ envelope: HTTPResponseEnvelope) throws -> [String: Any] {
     }
 
     // Code 51 deprecation pass-through (Spec C3).
-    if let err = body["error"] as? [String: Any],
-       let code = (err["error_code"] as? Int) ?? Int((err["error_code"] as? String) ?? ""),
-       code == AudDErrorCodes.deprecatedParams,
+    if let message = deprecationMessage(body["error"]),
        body["result"] != nil, !(body["result"] is NSNull)
     {
-        let message = (err["error_message"] as? String) ?? "Deprecated parameter used"
         AudDLog.deprecation(message)
         body.removeValue(forKey: "error")
         body["status"] = "success"
@@ -621,6 +608,9 @@ func decodeOrThrow(_ envelope: HTTPResponseEnvelope) throws -> [String: Any] {
             throw makeAPIError(from: body, httpStatus: envelope.httpStatus, requestID: envelope.requestID)
         }
         if status == "success" {
+            if let message = deprecationMessage(body["warning"]) {
+                AudDLog.deprecation(message)
+            }
             return body
         }
         // unrecognized status string → server error
@@ -635,6 +625,16 @@ func decodeOrThrow(_ envelope: HTTPResponseEnvelope) throws -> [String: Any] {
     // the caller interpret. Recognition callers check status above; longpoll
     // path doesn't run through this function.
     return body
+}
+
+/// The message of an `error` or `warning` block about a deprecated parameter
+/// (code 51); `nil` for any other block.
+private func deprecationMessage(_ block: Any?) -> String? {
+    guard let block = block as? [String: Any],
+          let code = (block["error_code"] as? Int) ?? Int((block["error_code"] as? String) ?? ""),
+          code == AudDErrorCodes.deprecatedParams
+    else { return nil }
+    return (block["error_message"] as? String) ?? "Deprecated parameter used"
 }
 
 func decode<T: Decodable>(_ type: T.Type, from any: Any) throws -> T {

@@ -80,9 +80,8 @@ func prepareSource(_ source: Source) throws -> @Sendable () throws -> PreparedRe
             do {
                 data = try Data(contentsOf: fileURL)
             } catch {
-                throw AudDError.connection(
-                    message: "Could not read file at \(fileURL.path): \(error.localizedDescription)",
-                    underlying: error
+                throw AudDError.invalidArgument(
+                    "Could not read file at \(fileURL.path): \(error.localizedDescription)"
                 )
             }
             return PreparedRequest(

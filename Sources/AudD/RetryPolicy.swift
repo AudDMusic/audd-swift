@@ -3,13 +3,13 @@
 //   READ        — idempotent reads (streams.list, streams.getCallbackUrl):
 //                 retry on 408 / 429 / 5xx + any connection error.
 //   RECOGNITION — recognize, recognizeEnterprise, advanced.findLyrics, advanced.rawRequest:
-//                 retry on pre-upload connection failures + 5xx.
-//                 DO NOT retry on read-timeout-after-upload (cost protection).
+//                 retry when no connection could be made, and on 5xx.
+//                 DO NOT retry after a timeout or a lost connection: the server
+//                 may already have the audio (cost protection).
 //   MUTATING    — streams.setCallbackUrl, streams.add, streams.delete:
-//                 retry only on pre-upload connection failures.
-//                 DO NOT retry on 5xx (the side effect may have happened).
-//                 Server-idempotent on radioID, so a re-sent request after a
-//                 connect failure is safe.
+//                 retry only when no connection could be made.
+//                 DO NOT retry on 5xx, after a timeout or a lost connection
+//                 (the change may have been made).
 //   CRITICAL    — customCatalog.add: never retried automatically. Any
 //                 failure surfaces as an error; check it before sending the
 //                 upload again (an upload to an audio_id that already holds a
@@ -66,11 +66,10 @@ func shouldRetryStatus(_ status: Int, retryClass: RetryClass) -> Bool {
 
 /// Translate a URLError-or-similar into "should we retry" by retry class.
 ///
-/// We don't have post-vs-pre upload visibility from URLSession on Linux; the
-/// .recognition / .mutating policies treat connection-class failures (timeouts
-/// while connecting, DNS, etc.) as retry-eligible, and treat the catch-all as
-/// non-retryable to avoid double-billing on read-timeouts after the body was
-/// already sent. Best-effort heuristic.
+/// `.recognition` and `.mutating` calls are sent again only after an error that
+/// says no connection was made. `.timedOut` and `.networkConnectionLost` don't
+/// say so: they are also what URLSession gives when the request was sent and no
+/// answer came.
 func shouldRetryError(_ error: Error, retryClass: RetryClass) -> Bool {
     let urlError = error as? URLError
     switch retryClass {
@@ -83,9 +82,7 @@ func shouldRetryError(_ error: Error, retryClass: RetryClass) -> Bool {
         case .cannotConnectToHost,
              .cannotFindHost,
              .dnsLookupFailed,
-             .timedOut,
              .secureConnectionFailed,
-             .networkConnectionLost,
              .notConnectedToInternet:
             return true
         default:

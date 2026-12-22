@@ -70,4 +70,67 @@ final class RetryTests: XCTestCase {
         XCTAssertEqual(result?.artist, "Tears For Fears")
         await audd.close()
     }
+
+    func testRecognitionIsSentOnceWhenTheServerMayHaveReceivedIt() async throws {
+        for code in [URLError.Code.timedOut, .networkConnectionLost] {
+            let attempts = try await attemptsWhenEveryRequestFails(with: code) { audd in
+                _ = try await audd.recognize(.data(Data("audio".utf8)))
+            }
+            XCTAssertEqual(attempts, 1, "\(code)")
+        }
+    }
+
+    func testEnterpriseRecognitionIsSentOnceAfterATimeout() async throws {
+        let attempts = try await attemptsWhenEveryRequestFails(with: .timedOut) { audd in
+            _ = try await audd.recognizeEnterprise(.data(Data("audio".utf8)), limit: 1)
+        }
+        XCTAssertEqual(attempts, 1)
+    }
+
+    func testStreamChangeIsSentOnceWhenTheServerMayHaveReceivedIt() async throws {
+        for code in [URLError.Code.timedOut, .networkConnectionLost] {
+            let attempts = try await attemptsWhenEveryRequestFails(with: code) { audd in
+                try await audd.streams.delete(radioID: 1)
+            }
+            XCTAssertEqual(attempts, 1, "\(code)")
+        }
+    }
+
+    func testReadIsSentAgainAfterATimeout() async throws {
+        let attempts = try await attemptsWhenEveryRequestFails(with: .timedOut) { audd in
+            _ = try await audd.streams.list()
+        }
+        XCTAssertEqual(attempts, 3)
+    }
+
+    func testRecognitionIsSentAgainWhenNoConnectionCouldBeMade() async throws {
+        for code in [URLError.Code.cannotFindHost, .cannotConnectToHost, .secureConnectionFailed] {
+            let attempts = try await attemptsWhenEveryRequestFails(with: code) { audd in
+                _ = try await audd.recognize(.data(Data("audio".utf8)))
+            }
+            XCTAssertEqual(attempts, 3, "\(code)")
+        }
+    }
+
+    /// Lets every request fail with `code`, and returns how many the call sent.
+    private func attemptsWhenEveryRequestFails(
+        with code: URLError.Code,
+        call: (AudD) async throws -> Void
+    ) async throws -> Int {
+        MockURLProtocol.reset()
+        MockURLProtocol.register { _ in throw URLError(code) }
+        let session = mockSession()
+        let audd = try AudD(
+            apiToken: "test", maxRetries: 3, backoffFactor: 0.001,
+            urlSession: session, enterpriseURLSession: session
+        )
+        do {
+            try await call(audd)
+            XCTFail("expected an error")
+        } catch AudDError.connection {
+            // expected
+        }
+        await audd.close()
+        return MockURLProtocol.requestLog.count
+    }
 }

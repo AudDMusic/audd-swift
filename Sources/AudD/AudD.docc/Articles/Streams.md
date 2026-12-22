@@ -38,17 +38,26 @@ body with ``Streams/parseCallback(_:)``:
 
 ```swift
 // Inside your HTTP handler, given the raw POST body as `Data`:
-switch try audd.streams.parseCallback(bodyData) {
-case .match(let match):
-    print("\(match.song?.artist ?? "?") — \(match.song?.title ?? "?")")
-    for alt in match.alternatives {
-        // alternatives may have different artist/title — variant releases
-        print("  alt: \(alt.artist ?? "?") — \(alt.title ?? "?")")
+do {
+    switch try audd.streams.parseCallback(bodyData) {
+    case .match(let match):
+        print("\(match.song?.artist ?? "?") — \(match.song?.title ?? "?")")
+    case .notification(let n):
+        print("Stream event: \(n.notificationMessage ?? "?")")
     }
-case .notification(let n):
-    print("Stream event: \(n.notificationMessage ?? "?")")
+} catch {
+    print("not a callback: \(error)")
 }
+// answer 200 OK in every case
 ```
+
+Answer `200 OK` to every POST on the callback path, and log a body you can't
+read: a callback that gets another status is
+[put in a queue and sent again](https://docs.audd.io/streams#using-callbacks).
+
+A match is one play of a song. `match.song` is the top match;
+`match.alternatives` can have other candidates for the same play, sometimes with
+a different artist or title.
 
 ### Longpoll (no receiver needed)
 

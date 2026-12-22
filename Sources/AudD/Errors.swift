@@ -100,7 +100,8 @@ extension AudDError: LocalizedError {
         case .api(let detail):
             return "[#\(detail.errorCode)] \(detail.message)"
         case .serverError(let status, let message, _, _):
-            return "AudDServerError: HTTP \(status) — \(message)"
+            // Some messages begin with the status themselves.
+            return message.hasPrefix("HTTP \(status)") ? "AudDServerError: \(message)" : "AudDServerError: HTTP \(status) — \(message)"
         case .connection(let message, _):
             return "AudDConnectionError: \(message)"
         case .serializationError(let message, _):

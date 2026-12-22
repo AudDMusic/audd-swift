@@ -599,7 +599,7 @@ func Audd_parseCallbackObject(_ raw: [String: Any], rawText: String? = nil) thro
 
     if let notifDict = raw["notification"] as? [String: Any] {
         let notif = try decode(StreamCallbackNotification.self, from: notifDict)
-        let time = raw["time"] as? Int
+        let time = longpollTimestamp(raw["time"])
         // Re-extract extras from the inner notification dict so the public
         // `extras` matches the documented "unknown keys on the notification
         // block" semantic. (`decode` already populates this; we're only

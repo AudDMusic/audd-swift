@@ -29,10 +29,10 @@ For each provider, the SDK picks the *best* URL in this order:
    - `.appleMusic` → `apple_music.url`
    - `.spotify` → `spotify.external_urls.spotify`, then `spotify.uri`
    - `.deezer` → `deezer.link`
-   - `.napster` → `napster.href` (in `extras`)
-2. **lis.tn redirect** — `<songLink>?<provider>` when `songLink`'s host is
-   `lis.tn`. Works for all providers including YouTube.
-3. `nil` otherwise. YouTube has only the lis.tn-redirect path.
+2. **lis.tn redirect** — such as `<songLink>?spotify`, when `songLink`'s host is
+   `lis.tn`. Works for Spotify, Apple Music, Deezer and YouTube.
+3. `nil` otherwise. YouTube has only the lis.tn-redirect path. Napster has shut
+   down: for `.napster` the answer is always `nil`.
 
 ### Example
 

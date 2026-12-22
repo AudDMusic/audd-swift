@@ -5,6 +5,9 @@ import XCTest
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(Glibc)
+import Glibc
+#endif
 
 final class RecognitionTests: XCTestCase {
     override func setUp() {
@@ -164,7 +167,78 @@ final class RecognitionTests: XCTestCase {
         await audd.close()
     }
 
+    #if canImport(Glibc)
+    /// The API answers a deprecated parameter with the result and a `warning` next to it.
+    func testWarning51ReachesStderr() async throws {
+        let cases = [
+            (#"{"status":"success","result":{"title":"T"},"warning":{"error_code":51,"error_message":"use another one"}}"#, true),
+            (#"{"status":"success","result":null,"warning":{"error_code":"51","error_message":"use another one"}}"#, true),
+            (#"{"status":"success","result":null,"warning":{"error_code":52,"error_message":"use another one"}}"#, false),
+            (#"{"status":"success","result":null,"warning":"use another one"}"#, false),
+            (#"{"status":"success","result":null}"#, false),
+        ]
+        for (body, shown) in cases {
+            let output = try await stderrOutput {
+                try await self.answered(body) { _ = try await $0.recognize("https://audd.tech/example.mp3") }
+            }
+            XCTAssertEqual(output, shown ? "[deprecation] audd-swift: use another one\n" : "", body)
+        }
+    }
+
+    /// What is written to stderr while `work` runs.
+    private func stderrOutput(_ work: () async throws -> Void) async throws -> String {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("audd-stderr-\(UUID().uuidString)")
+        try Data().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let handle = try FileHandle(forWritingTo: file)
+        let saved = dup(STDERR_FILENO)
+        dup2(handle.fileDescriptor, STDERR_FILENO)
+        let outcome: Result<Void, Error>
+        do { outcome = .success(try await work()) } catch { outcome = .failure(error) }
+        dup2(saved, STDERR_FILENO)
+        close(saved)
+        try handle.close()
+        try outcome.get()
+        return try String(contentsOf: file, encoding: .utf8)
+    }
+    #endif
+
+    /// A client whose every request gets `body`.
+    private func answered(_ body: String, _ use: (AudD) async throws -> Void) async throws {
+        MockURLProtocol.reset()
+        let payload = Data(body.utf8)
+        MockURLProtocol.register { request in
+            (makeJSONResponse(request.url!, body: payload), payload)
+        }
+        let audd = try AudD(apiToken: "test", urlSession: mockSession())
+        try await use(audd)
+        await audd.close()
+    }
+
+    func testAResultOfTheWrongKindIsNoMatch() async throws {
+        for result in ["[]", #""x""#, "7", "true"] {
+            try await answered("{\"status\":\"success\",\"result\":\(result)}") { audd in
+                let found = try await audd.recognize("https://audd.tech/example.mp3")
+                XCTAssertNil(found, result)
+            }
+        }
+        try await answered(#"{"status":"success","result":[1,null,"x",{"offset":"00:00","songs":[{"title":"T"}]}]}"#) { audd in
+            let matches = try await audd.recognizeEnterprise(.url(URL(string: "https://audd.tech/example.mp3")!), limit: 1)
+            XCTAssertEqual(matches.map(\.title), ["T"])
+        }
+    }
+
     // MARK: - Enterprise accurate offsets
+
+    /// 24 + 9020 / 1000 is 33.019999999999996 in floating point.
+    func testEnterprisePositionsAreExactToTheMillisecond() async throws {
+        let body = #"{"status":"success","result":[{"offset":"00:24","songs":[{"title":"T","start_offset":9020,"end_offset":9980}]}]}"#
+        try await answered(body) { audd in
+            let matches = try await audd.recognizeEnterprise(.url(URL(string: "https://audd.tech/example.mp3")!), limit: 1)
+            XCTAssertEqual(matches.first?.startSeconds, 33.02)
+            XCTAssertEqual(matches.first?.endSeconds, 33.98)
+        }
+    }
 
     /// The chunk `offset` anchors each song's fragment-relative offsets to its
     /// position in the user's file. Chunk "00:01:00" + startOffset 4200ms ⇒
@@ -287,6 +361,17 @@ final class RecognitionTests: XCTestCase {
         XCTAssertThrowsError(try sourceForString("/no/such/dir/clip.mp3")) { error in
             guard case AudDError.invalidArgument = error else {
                 return XCTFail("expected invalidArgument, got \(error)")
+            }
+        }
+    }
+
+    /// A mistyped file name is an error of its own, and nothing is sent.
+    func testNeitherURLNorFileThrows() {
+        for name in ["sonng.mp3", "music/sonng.mp3", "my sonng.mp3", "ftp://example.com/song.mp3", ""] {
+            XCTAssertThrowsError(try sourceForString(name), name) { error in
+                guard case AudDError.invalidArgument = error else {
+                    return XCTFail("\(name): \(error)")
+                }
             }
         }
     }

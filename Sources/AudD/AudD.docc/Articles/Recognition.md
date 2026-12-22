@@ -7,8 +7,7 @@ Recognize music from URLs, files, raw bytes, or input streams.
 The SDK exposes two recognition endpoints:
 
 - `recognize(_:returnMetadata:market:extraParameters:)` — the standard
-  endpoint. The first 12 seconds of audio are analyzed; short clips of
-  YouTube/Spotify/etc. by URL also work.
+  endpoint. The first 12 seconds of audio are analyzed.
 - ``AudD/recognizeEnterprise(_:returnMetadata:skip:every:limit:skipFirstSeconds:useTimecode:accurateOffsets:extraParameters:)``
   — the enterprise endpoint. Scans the whole file; chunks the input
   server-side and returns one or more matches.

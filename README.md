@@ -17,10 +17,10 @@ The API itself is so simple that it can easily be used even without an SDK: [doc
 `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/AudDMusic/audd-swift", from: "1.5.22"),
+.package(url: "https://github.com/AudDMusic/audd-swift", from: "1.6.0"),
 ```
 
-Get your API token at [dashboard.audd.io](https://dashboard.audd.io).
+Get your API token at [dashboard.audd.io](https://dashboard.audd.io). The first 300 requests are free.
 
 Add `"AudD"` to your target's `dependencies`, then recognize from a URL:
 
@@ -210,7 +210,7 @@ let session = URLSession(configuration: .ephemeral)
 
 let audd = try AudD(
     apiToken: "your-token",
-    maxRetries: 3,                       // per-call retry budget
+    maxRetries: 3,                       // attempts per call, the first one included
     backoffFactor: 0.5,                  // initial backoff seconds (jittered)
     urlSession: session,                 // inject your own URLSession
     enterpriseURLSession: session,       // separate session for the enterprise endpoint (optional)
@@ -230,16 +230,17 @@ multi-hour file processing without affecting your standard-endpoint timeouts.
 
 | Class | Endpoints | Retried on |
 |---|---|---|
-| Recognition | `recognize`, `recognizeEnterprise`, `advanced.*` | connection-class failures (DNS, connect, TLS, timeouts, dropped network) and 5xx responses |
+| Recognition | `recognize`, `recognizeEnterprise`, `advanced.*` | failures to connect (DNS, connect, TLS, no network) and 5xx responses |
 | Read | `streams.list`, `streams.getCallbackURL`, longpoll | any network error, plus 408, 429, and 5xx |
-| Mutating | `streams.setCallbackURL`, `streams.add`, `streams.delete` | connection-class failures only — never 5xx (the change may already have been applied) |
+| Mutating | `streams.setCallbackURL`, `streams.add`, `streams.delete` | failures to connect only — never 5xx (the change may already have been applied) |
 | Critical | `customCatalog.add` | never retried automatically: check the error before sending it again (an upload to an `audioID` that already holds a song replaces it) |
 
-Anything outside those classes — including a failure after the server may
-already have processed the audio — is surfaced rather than retried.
-`maxRetries` counts every attempt, the first one included; `0` or `1` means a
-single attempt. Cancelling the task that awaits a call cancels its request and
-throws `CancellationError`.
+A recognition that times out, or whose connection breaks after the audio was
+sent, isn't sent again, because the server may already have it. A 5xx response
+arrives after the upload, so each retry sends the audio again. `maxRetries`
+counts every attempt, the first one included: with `0` or `1`, every call is
+sent once. Cancelling the task that awaits a call cancels its request and throws
+`CancellationError`.
 
 **Inspection.** Pass `onEvent:` to receive an `AudDEvent` for every
 `recognize` and `recognizeEnterprise` request / response / exception — useful
@@ -276,17 +277,26 @@ The callback POSTs raw bytes; parse them into a typed match or notification:
 
 ```swift
 // In your webhook handler, given the raw POST body as `Data`:
-switch try audd.streams.parseCallback(bodyData) {
-case .match(let match):
-    print("\(match.song?.artist ?? "?") — \(match.song?.title ?? "?")  score=\(match.song?.score ?? 0)")
-    for alt in match.alternatives {
-        // alternatives may have a different artist/title — variant catalog releases
-        print("  alt: \(alt.artist ?? "?") — \(alt.title ?? "?")")
+do {
+    switch try audd.streams.parseCallback(bodyData) {
+    case .match(let match):
+        print("\(match.song?.artist ?? "?") — \(match.song?.title ?? "?")")
+    case .notification(let n):
+        print("notification:", n.notificationMessage ?? "?")
     }
-case .notification(let n):
-    print("notification:", n.notificationMessage ?? "?")
+} catch {
+    print("not a callback: \(error)")
 }
+// answer 200 OK in every case
 ```
+
+Answer `200 OK` to every POST on the callback path, and log a body you can't
+read: a callback that gets another status is [put in a queue and sent
+again](https://docs.audd.io/streams#using-callbacks).
+
+A match is one play of a song. `match.song` is the top match;
+`match.alternatives` can have other candidates for the same play, sometimes
+with a different artist or title.
 
 `parseCallback(_:)` is a pure function — no network. Use it inside whichever
 HTTP framework receives your AudD callbacks (Vapor, Hummingbird, hand-rolled
@@ -297,18 +307,26 @@ URLSession listener, queue replay tool, etc.).
 **Vapor**:
 
 ```swift
-import Vapor
 import AudD
+import Vapor
 
 func routes(_ app: Application) throws {
-    let audd = try AudD(apiToken: Environment.get("AUDD_API_TOKEN")!)
-    app.post("audd", "callback") { req async throws -> HTTPStatus in
-        let body = try req.content.decode(Data.self)
-        let event = try audd.streams.parseCallback(body)
-        switch event {
-        case .match(let m):       req.logger.info("\(m.song?.artist ?? "?") — \(m.song?.title ?? "?")")
-        case .notification(let n): req.logger.info("\(n.notificationMessage ?? "?")")
+    let audd = try AudD.fromEnvironment()
+
+    // By default, Vapor refuses a body over 16 KB. A callback with metadata can be larger.
+    app.on(.POST, "audd-callback", body: .collect(maxSize: "1mb")) { req async -> HTTPStatus in
+        do {
+            let body = Data(buffer: req.body.data ?? ByteBuffer())
+            switch try audd.streams.parseCallback(body) {
+            case .match(let match):
+                req.logger.info("\(match.song?.artist ?? "?") — \(match.song?.title ?? "?")")
+            case .notification(let n):
+                req.logger.info("notification: \(n.notificationMessage ?? "?")")
+            }
+        } catch {
+            req.logger.warning("not a callback: \(error)")
         }
+        // 200 OK in every case: a callback that gets another status is queued and sent again
         return .ok
     }
 }
@@ -317,17 +335,31 @@ func routes(_ app: Application) throws {
 **Hummingbird**:
 
 ```swift
-import Hummingbird
 import AudD
+import Foundation
+import Hummingbird
 
-let audd = try AudD(apiToken: ProcessInfo.processInfo.environment["AUDD_API_TOKEN"]!)
+let audd = try AudD.fromEnvironment()
 let router = Router()
-router.post("/audd/callback") { req, ctx -> HTTPResponse.Status in
-    let body = try await Data(buffer: req.body.collect(upTo: 1 << 20))
-    let event = try audd.streams.parseCallback(body)
-    // handle event.match / event.notification
+
+router.post("/audd-callback") { request, context -> HTTPResponse.Status in
+    do {
+        let body = try await request.body.collect(upTo: 1 << 20)
+        switch try audd.streams.parseCallback(Data(buffer: body)) {
+        case .match(let match):
+            context.logger.info("\(match.song?.artist ?? "?") — \(match.song?.title ?? "?")")
+        case .notification(let n):
+            context.logger.info("notification: \(n.notificationMessage ?? "?")")
+        }
+    } catch {
+        context.logger.warning("not a callback: \(error)")
+    }
+    // 200 OK in every case: a callback that gets another status is queued and sent again
     return .ok
 }
+
+let app = Application(router: router, configuration: .init(address: .hostname("0.0.0.0", port: 8080)))
+try await app.runService()
 ```
 
 ### Longpoll

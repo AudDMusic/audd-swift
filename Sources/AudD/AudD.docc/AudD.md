@@ -48,8 +48,9 @@ is a convenience factory for the env-var path.
   `recognizeEnterprise`, delivered to an opt-in `onEvent` callback for tracing.
 - **Forward-compatible models** — every model exposes typed fields plus an
   `extras` dictionary and `rawResponse` for unknown keys.
-- **Cost-aware retry** — recognition endpoints don't retry post-upload read
-  timeouts (cost protection); mutating endpoints don't retry on 5xx (the side
+- **Cost-aware retry** — recognition isn't sent again after a timeout or a
+  connection that broke after the upload (the server may already have the
+  audio); mutating endpoints don't retry on 5xx (the side
   effect may have happened); `customCatalog.add` is never retried
   automatically.
 

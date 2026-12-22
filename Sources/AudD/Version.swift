@@ -2,5 +2,5 @@
 import Foundation
 
 public enum AudDVersion {
-    public static let current: String = "1.5.22"
+    public static let current: String = "1.6.0"
 }

@@ -50,6 +50,16 @@ final class SourceTests: XCTestCase {
         }
     }
 
+    /// A folder, or a file you have no access to, is not a connection problem.
+    func testFileThatCannotBeReadIsAnInvalidArgument() throws {
+        let reopen = try prepareSource(.file(FileManager.default.temporaryDirectory))
+        XCTAssertThrowsError(try reopen()) { error in
+            guard case AudDError.invalidArgument = error else {
+                return XCTFail("unexpected: \(error)")
+            }
+        }
+    }
+
     func testStreamSourceFirstAttemptOK_SecondReusesCachedBuffer() throws {
         let payload = "streamed bytes".data(using: .utf8)!
         let stream = InputStream(data: payload)

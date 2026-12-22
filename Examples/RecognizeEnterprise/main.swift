@@ -1,10 +1,9 @@
 // Recognize music beyond the first 12 seconds of an audio file on the
-// enterprise endpoint with chunk-based timecode results.
+// enterprise endpoint, and print where in the file each song starts.
 //
 // Usage: AUDD_API_TOKEN=... swift run RecognizeEnterprise <path-to-audio-file>
 //
-// The enterprise endpoint requires its own subscription — see
-// https://dashboard.audd.io for access.
+// Get your API token at https://dashboard.audd.io.
 import Foundation
 import AudD
 
@@ -18,12 +17,9 @@ struct RecognizeEnterpriseExample {
         let fileURL = URL(fileURLWithPath: CommandLine.arguments[1])
 
         do {
-            // Enterprise calls require an account-bound token — fall back to
-            // the public test token only as a last resort, since enterprise
-            // access is gated.
-            let audd = try AudD(
-                apiToken: ProcessInfo.processInfo.environment["AUDD_API_TOKEN"] ?? "test"
-            )
+            // Reads AUDD_API_TOKEN. The public "test" token works on the
+            // standard endpoint only.
+            let audd = try AudD.fromEnvironment()
             defer {
                 Task { await audd.close() }
             }
@@ -38,8 +34,11 @@ struct RecognizeEnterpriseExample {
                 print("No matches")
                 return
             }
-            for (i, m) in matches.enumerated() {
-                print("[\(i)] \(m.artist ?? "?") — \(m.title ?? "?") (score \(m.score ?? 0), timecode \(m.timecode ?? "?"))")
+            for m in matches {
+                // startSeconds: where the song starts in your file, in seconds
+                let start = m.startSeconds.map { "\($0) s" } ?? "?"
+                print("\(start)  \(m.artist ?? "?") — \(m.title ?? "?")")
+                if let score = m.score { print("    Score: \(score)") }
                 if let isrc = m.isrc { print("    ISRC: \(isrc)") }
                 if let upc = m.upc { print("    UPC: \(upc)") }
             }

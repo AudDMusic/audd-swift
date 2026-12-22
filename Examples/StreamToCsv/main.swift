@@ -151,25 +151,19 @@ func formatNow() -> String {
     return f.string(from: Date())
 }
 
-/// Render a StreamCallbackMatch as a CSV row including the top song plus every
-/// alternative. Alternatives may have a different artist/title (variant
-/// catalog releases).
-func csvRows(for match: StreamCallbackMatch, receivedAt: String) -> [String] {
-    var rows: [String] = []
-    let songs = [match.song].compactMap { $0 } + match.alternatives
-    for song in songs {
-        rows.append(csvRow([
-            receivedAt,
-            match.radioID.map(String.init) ?? "",
-            match.timestamp ?? "",
-            song.score.map(String.init) ?? "",
-            song.artist ?? "",
-            song.title ?? "",
-            song.album ?? "",
-            song.songLink ?? "",
-        ]))
-    }
-    return rows
+/// The CSV row of a match. A match is one play of a song: one row, with the top
+/// match. Other candidates for the same play are in `match.alternatives`.
+func csvRow(for match: StreamCallbackMatch, receivedAt: String) -> String {
+    csvRow([
+        receivedAt,
+        match.radioID.map(String.init) ?? "",
+        match.timestamp ?? "",
+        match.song?.score.map(String.init) ?? "",
+        match.song?.artist ?? "",
+        match.song?.title ?? "",
+        match.song?.album ?? "",
+        match.song?.songLink ?? "",
+    ])
 }
 
 // MARK: - SIGINT
@@ -349,14 +343,12 @@ struct StreamToCsvApp {
                 for await match in poll.matches {
                     if sigintFlag.isFired { break }
                     let now = formatNow()
-                    for row in csvRows(for: match, receivedAt: now) {
-                        do {
-                            try csv.write(contentsOf: Data(row.utf8))
-                        } catch {
-                            FileHandle.standardError.write(Data(
-                                "CSV write failed: \(error.localizedDescription)\n".utf8
-                            ))
-                        }
+                    do {
+                        try csv.write(contentsOf: Data(csvRow(for: match, receivedAt: now).utf8))
+                    } catch {
+                        FileHandle.standardError.write(Data(
+                            "CSV write failed: \(error.localizedDescription)\n".utf8
+                        ))
                     }
                     FileHandle.standardError.write(Data(
                         "[match] \(match.song?.artist ?? "?") — \(match.song?.title ?? "?") (score=\(match.song?.score ?? 0))\n".utf8

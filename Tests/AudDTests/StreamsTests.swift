@@ -166,6 +166,79 @@ final class StreamsTests: XCTestCase {
         XCTAssertEqual(match.radioID, 1)
     }
 
+    func testParseCallbackSongFromYourCatalogHasItsAudioID() throws {
+        let body = Data(#"{"result":{"radio_id":1,"results":[{"audio_id":42,"score":100}]}}"#.utf8)
+        guard case .match(let match) = try Audd_parseCallback(body) else {
+            XCTFail("expected .match"); return
+        }
+        XCTAssertEqual(match.song?.audioID, 42)
+        XCTAssertNil(match.song?.extras["audio_id"])
+    }
+
+    /// A field of the wrong type is `nil` and costs nothing else.
+    func testParseCallbackWithFieldsOfTheWrongType() throws {
+        let odd = Data(#"{"result":{"radio_id":[7],"timestamp":{"a":1},"play_length":[1],"results":[1,null,"x",{"title":7,"score":"85"}]}}"#.utf8)
+        guard case .match(let match) = try Audd_parseCallback(odd) else {
+            XCTFail("expected .match"); return
+        }
+        XCTAssertNil(match.radioID)
+        XCTAssertNil(match.timestamp)
+        XCTAssertNil(match.playLength)
+        XCTAssertEqual(match.song?.title, "7")
+        XCTAssertEqual(match.song?.score, 85)
+        XCTAssertTrue(match.alternatives.isEmpty)
+
+        for body in [#"{"result":{"results":"x"}}"#, #"{"result":{"results":null}}"#, #"{"result":{}}"#] {
+            guard case .match(let noSong) = try Audd_parseCallback(Data(body.utf8)) else {
+                XCTFail("expected .match: \(body)"); return
+            }
+            XCTAssertNil(noSong.song, body)
+        }
+
+        let problem = Data(#"{"notification":{"radio_id":[3],"stream_running":[1],"notification_code":{"a":1},"notification_message":"can't connect"},"time":{"a":1}}"#.utf8)
+        guard case .notification(let notification) = try Audd_parseCallback(problem) else {
+            XCTFail("expected .notification"); return
+        }
+        XCTAssertNil(notification.radioID)
+        XCTAssertNil(notification.streamRunning)
+        XCTAssertNil(notification.notificationCode)
+        XCTAssertEqual(notification.notificationMessage, "can't connect")
+        XCTAssertNil(notification.time)
+    }
+
+    func testParseCallbackNotificationOfTheWrongTypeNeverHidesAResult() throws {
+        for value in ["null", "[]", #""x""#] {
+            let body = Data("{\"notification\":\(value),\"result\":{\"results\":[{\"title\":\"T\"}]}}".utf8)
+            guard case .match(let match) = try Audd_parseCallback(body) else {
+                XCTFail("expected .match for \(value)"); return
+            }
+            XCTAssertEqual(match.song?.title, "T")
+        }
+    }
+
+    func testParseCallbackTimeAsText() throws {
+        let body = Data(#"{"notification":{"notification_code":650},"time":"1766358000"}"#.utf8)
+        guard case .notification(let notification) = try Audd_parseCallback(body) else {
+            XCTFail("expected .notification"); return
+        }
+        XCTAssertEqual(notification.time, 1766358000)
+    }
+
+    func testParseCallbackOfSomethingElseIsASerializationError() {
+        let bodies = [
+            "", "hello", "null", "7", #""x""#, "[]", "{}",
+            #"{"notification":null}"#, #"{"notification":[]}"#, #"{"notification":"x"}"#,
+            #"{"result":null}"#, #"{"result":[]}"#,
+        ]
+        for body in bodies {
+            XCTAssertThrowsError(try Audd_parseCallback(Data(body.utf8)), body) { error in
+                guard case AudDError.serializationError = error else {
+                    return XCTFail("\(body): \(error)")
+                }
+            }
+        }
+    }
+
     func testParseCallbackNeitherKeyThrows() throws {
         let body: [String: Any] = ["status": "weird"]
         let data = try JSONSerialization.data(withJSONObject: body)

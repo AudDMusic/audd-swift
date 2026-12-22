@@ -6,22 +6,36 @@ import Foundation
 // MARK: - Streaming providers (spec §4.3)
 
 /// Streaming services supported by the `streamingUrl(_:)` helper. The raw
-/// values are the canonical AudD `?<provider>` query-string keys used by the
-/// lis.tn redirect endpoint and by the `return=...` recognition parameter.
+/// values are the API's names for them.
 public enum StreamingProvider: String, CaseIterable, Sendable {
     case spotify
     case appleMusic = "apple_music"
     case deezer
+    @available(*, deprecated, message: "Napster has shut down: streamingUrl(_:) returns nil for it, and streamingUrls() leaves it out.")
     case napster
     case youtube
+
+    /// Written out, because Swift derives no `allCases` for an enum with a deprecated case.
+    public static let allCases: [StreamingProvider] =
+        ["spotify", "apple_music", "deezer", "napster", "youtube"].compactMap(StreamingProvider.init(rawValue:))
+
+    /// What to add to a lis.tn link to be redirected to the service. `nil`
+    /// when there is no redirect.
+    var lisTnKey: String? {
+        switch self {
+        case .appleMusic: return "apple"
+        case .spotify, .deezer, .youtube: return rawValue
+        default: return nil
+        }
+    }
 }
 
 /// Build a lis.tn-redirect URL of the form `<songLink>?<provider>` (or
 /// `<songLink>&<provider>` when `songLink` already has a query). Returns
-/// `nil` when `songLink` is missing/empty/un-parseable, or its host is not
-/// `lis.tn`.
-func lisTnStreamingURL(songLink: String?, provider: String) -> String? {
-    guard let songLink, !songLink.isEmpty else { return nil }
+/// `nil` when `songLink` is missing/empty/un-parseable, its host is not
+/// `lis.tn`, or the provider has no redirect.
+func lisTnStreamingURL(songLink: String?, provider: String?) -> String? {
+    guard let songLink, !songLink.isEmpty, let provider else { return nil }
     guard let components = URLComponents(string: songLink) else { return nil }
     guard components.host == "lis.tn" else { return nil }
     let separator = (components.query?.isEmpty == false) ? "&" : "?"
@@ -382,10 +396,13 @@ public struct RecognitionResult: Sendable, Equatable, Decodable {
     public let appleMusic: AppleMusicMetadata?
     public let spotify: SpotifyMetadata?
     public let deezer: DeezerMetadata?
-    public let napster: NapsterMetadata?
+    private let _napster: NapsterMetadata?
     public let musicbrainz: [MusicBrainzEntry]?
     public let extras: [String: AnyCodable]
     public let rawResponse: AnyCodable
+
+    @available(*, deprecated, message: "Napster has shut down, and the API no longer returns its data.")
+    public var napster: NapsterMetadata? { _napster }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case timecode
@@ -414,7 +431,7 @@ public struct RecognitionResult: Sendable, Equatable, Decodable {
         self.appleMusic = try? c.decodeIfPresent(AppleMusicMetadata.self, forKey: .appleMusic)
         self.spotify = try? c.decodeIfPresent(SpotifyMetadata.self, forKey: .spotify)
         self.deezer = try? c.decodeIfPresent(DeezerMetadata.self, forKey: .deezer)
-        self.napster = try? c.decodeIfPresent(NapsterMetadata.self, forKey: .napster)
+        self._napster = try? c.decodeIfPresent(NapsterMetadata.self, forKey: .napster)
         self.musicbrainz = c.contains(.musicbrainz)
             ? decodeArrayIfPresent(MusicBrainzEntry.self, forKey: .musicbrainz, in: c)
             : nil
@@ -445,16 +462,15 @@ public struct RecognitionResult: Sendable, Equatable, Decodable {
     /// 1. **Direct URL from the metadata block** when the user requested that
     ///    provider via `return=...` — `apple_music.url`,
     ///    `spotify.external_urls.spotify` (or `spotify.uri` as a secondary
-    ///    fallback), `deezer.link`, `napster.href`. Direct = no redirect,
-    ///    faster for clients.
-    /// 2. **lis.tn redirect** `"\(songLink)?\(provider.rawValue)"` when
+    ///    fallback), `deezer.link`. Direct = no redirect, faster for clients.
+    /// 2. **lis.tn redirect**, such as `"\(songLink)?spotify"`, when
     ///    `songLink`'s host is `lis.tn`.
     /// 3. `nil` otherwise. YouTube has only the lis.tn-redirect path.
     public func streamingUrl(_ provider: StreamingProvider) -> String? {
         if let direct = directStreamingURL(for: provider) {
             return direct
         }
-        return lisTnStreamingURL(songLink: songLink, provider: provider.rawValue)
+        return lisTnStreamingURL(songLink: songLink, provider: provider.lisTnKey)
     }
 
     private func directStreamingURL(for provider: StreamingProvider) -> String? {
@@ -475,12 +491,7 @@ public struct RecognitionResult: Sendable, Equatable, Decodable {
             }
         case .deezer:
             if let link = deezer?.link, !link.isEmpty { return link }
-        case .napster:
-            if let napster = napster,
-               let href = napster.extras["href"]?.value as? String, !href.isEmpty {
-                return href
-            }
-        case .youtube:
+        default:
             // YouTube has no metadata block; lis.tn redirect is the only path.
             return nil
         }
@@ -631,7 +642,7 @@ public struct EnterpriseMatch: Sendable, Equatable, Decodable {
     /// fallback here. See `RecognitionResult.streamingUrl(_:)` for the full
     /// resolution rules.
     public func streamingUrl(_ provider: StreamingProvider) -> String? {
-        return lisTnStreamingURL(songLink: songLink, provider: provider.rawValue)
+        return lisTnStreamingURL(songLink: songLink, provider: provider.lisTnKey)
     }
 
     /// All providers with a resolvable lis.tn-redirect URL — empty when
@@ -716,6 +727,9 @@ public struct Stream: Sendable, Equatable, Decodable {
 /// every match has exactly one song; multiple candidates only appear when the
 /// same fingerprint resolves to several near-identical catalog records.
 public struct StreamCallbackSong: Sendable, Equatable, Decodable {
+    /// The `audio_id` you assigned when adding the song to your custom
+    /// catalog. `nil` for public-catalog matches.
+    public let audioID: Int?
     public let score: Int?
     public let artist: String?
     public let title: String?
@@ -728,11 +742,15 @@ public struct StreamCallbackSong: Sendable, Equatable, Decodable {
     public let appleMusic: AppleMusicMetadata?
     public let spotify: SpotifyMetadata?
     public let deezer: DeezerMetadata?
-    public let napster: NapsterMetadata?
+    private let _napster: NapsterMetadata?
     public let musicbrainz: [MusicBrainzEntry]?
     public let extras: [String: AnyCodable]
 
+    @available(*, deprecated, message: "Napster has shut down, and the API no longer returns its data.")
+    public var napster: NapsterMetadata? { _napster }
+
     enum CodingKeys: String, CodingKey, CaseIterable {
+        case audioID = "audio_id"
         case score, artist, title, album
         case releaseDate = "release_date"
         case label
@@ -744,6 +762,7 @@ public struct StreamCallbackSong: Sendable, Equatable, Decodable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.audioID = decodeLenient(Int.self, forKey: .audioID, in: c)
         self.score = decodeLenient(Int.self, forKey: .score, in: c)
         self.artist = decodeLenient(String.self, forKey: .artist, in: c)
         self.title = decodeLenient(String.self, forKey: .title, in: c)
@@ -756,7 +775,7 @@ public struct StreamCallbackSong: Sendable, Equatable, Decodable {
         self.appleMusic = try? c.decodeIfPresent(AppleMusicMetadata.self, forKey: .appleMusic)
         self.spotify = try? c.decodeIfPresent(SpotifyMetadata.self, forKey: .spotify)
         self.deezer = try? c.decodeIfPresent(DeezerMetadata.self, forKey: .deezer)
-        self.napster = try? c.decodeIfPresent(NapsterMetadata.self, forKey: .napster)
+        self._napster = try? c.decodeIfPresent(NapsterMetadata.self, forKey: .napster)
         self.musicbrainz = c.contains(.musicbrainz)
             ? decodeArrayIfPresent(MusicBrainzEntry.self, forKey: .musicbrainz, in: c)
             : nil
@@ -766,7 +785,8 @@ public struct StreamCallbackSong: Sendable, Equatable, Decodable {
 
 /// One recognition event from a stream callback or longpoll.
 ///
-/// Carries the top match in ``song``; rare extra candidates live in
+/// One match is one play of a song. It carries the top match in ``song``;
+/// other candidates for the same play, which are rare, live in
 /// ``alternatives``. Entries in ``alternatives`` may have a different
 /// `artist`/`title` than ``song`` — this happens with variant catalog
 /// releases (e.g. "single" vs "album" recordings, regional re-releases,

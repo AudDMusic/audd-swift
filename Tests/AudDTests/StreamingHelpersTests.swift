@@ -20,9 +20,8 @@ final class StreamingHelpersTests: XCTestCase {
         ]
         let result = try decode(RecognitionResult.self, from: json)
         XCTAssertEqual(result.streamingUrl(.spotify), "https://lis.tn/AbCdE?spotify")
-        XCTAssertEqual(result.streamingUrl(.appleMusic), "https://lis.tn/AbCdE?apple_music")
+        XCTAssertEqual(result.streamingUrl(.appleMusic), "https://lis.tn/AbCdE?apple")
         XCTAssertEqual(result.streamingUrl(.deezer), "https://lis.tn/AbCdE?deezer")
-        XCTAssertEqual(result.streamingUrl(.napster), "https://lis.tn/AbCdE?napster")
         XCTAssertEqual(result.streamingUrl(.youtube), "https://lis.tn/AbCdE?youtube")
     }
 
@@ -82,8 +81,9 @@ final class StreamingHelpersTests: XCTestCase {
         XCTAssertEqual(result.streamingUrl(.deezer), "https://www.deezer.com/track/1")
     }
 
-    func testStreamingUrlNapsterHrefFromExtras() throws {
-        // napster.href is not a typed field — lives in extras.
+    @available(*, deprecated)
+    func testNapsterHasNoURL() throws {
+        // Napster has shut down: neither its own links nor a lis.tn redirect lead anywhere.
         let json: [String: Any] = [
             "timecode": "00:30",
             "artist": "x",
@@ -94,7 +94,9 @@ final class StreamingHelpersTests: XCTestCase {
             ],
         ]
         let result = try decode(RecognitionResult.self, from: json)
-        XCTAssertEqual(result.streamingUrl(.napster), "https://napster.com/track/n1")
+        XCTAssertEqual(result.napster?.id, "n1")
+        XCTAssertNil(result.streamingUrl(.napster))
+        XCTAssertNil(result.streamingUrls()[.napster])
     }
 
     func testStreamingUrlsReturnsAllResolvable() throws {
@@ -109,8 +111,8 @@ final class StreamingHelpersTests: XCTestCase {
         XCTAssertEqual(urls[.appleMusic], "https://music.apple.com/x")
         XCTAssertEqual(urls[.spotify], "https://lis.tn/abc?spotify")
         XCTAssertEqual(urls[.deezer], "https://lis.tn/abc?deezer")
-        XCTAssertEqual(urls[.napster], "https://lis.tn/abc?napster")
         XCTAssertEqual(urls[.youtube], "https://lis.tn/abc?youtube")
+        XCTAssertEqual(urls.count, 4)
     }
 
     func testStreamingUrlsOnNonLisTnNoMetadataIsEmpty() throws {
@@ -180,7 +182,8 @@ final class StreamingHelpersTests: XCTestCase {
         ]
         let match = try decode(EnterpriseMatch.self, from: json)
         XCTAssertEqual(match.streamingUrl(.spotify), "https://lis.tn/Xyz?spotify")
-        XCTAssertEqual(match.streamingUrls().count, 5)
+        XCTAssertEqual(match.streamingUrl(.appleMusic), "https://lis.tn/Xyz?apple")
+        XCTAssertEqual(match.streamingUrls().count, 4)
     }
 
     func testEnterpriseMatchStreamingUrlNonLisTnReturnsNil() throws {
@@ -199,7 +202,6 @@ final class StreamingHelpersTests: XCTestCase {
         XCTAssertEqual(StreamingProvider.spotify.rawValue, "spotify")
         XCTAssertEqual(StreamingProvider.appleMusic.rawValue, "apple_music")
         XCTAssertEqual(StreamingProvider.deezer.rawValue, "deezer")
-        XCTAssertEqual(StreamingProvider.napster.rawValue, "napster")
         XCTAssertEqual(StreamingProvider.youtube.rawValue, "youtube")
         XCTAssertEqual(StreamingProvider.allCases.count, 5)
     }
