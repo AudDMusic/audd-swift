@@ -335,6 +335,20 @@ final class StreamsTests: XCTestCase {
         XCTAssertEqual(match.radioID, 7)
     }
 
+    /// A server that only receives callbacks needs no client, and so no token.
+    func testParseCallbackNeedsNoClient() throws {
+        let event = try Streams.parseCallback(try fixtureData("streams_callback_with_result.json"))
+        guard case .match(let match) = event else {
+            return XCTFail("expected .match, got \(event)")
+        }
+        XCTAssertEqual(match.radioID, 7)
+        XCTAssertThrowsError(try Streams.parseCallback(Data("hello".utf8))) { error in
+            guard case AudDError.serializationError = error else {
+                return XCTFail("\(error)")
+            }
+        }
+    }
+
     func testSetCallbackURLKeepsPlusAndAmpersandInTheURL() async throws {
         let session = mockSession()
         let payload = Data("{\"status\":\"success\",\"result\":null}".utf8)

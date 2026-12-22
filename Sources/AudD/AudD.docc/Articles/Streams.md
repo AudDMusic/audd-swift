@@ -34,12 +34,13 @@ try await audd.streams.add(
 ### Receive callbacks (server-side)
 
 When a song is matched, AudD POSTs to your callback URL. Parse the raw POST
-body with ``Streams/parseCallback(_:)``:
+body with ``Streams/parseCallback(_:)-swift.type.method``. It needs no client
+and no API token:
 
 ```swift
 // Inside your HTTP handler, given the raw POST body as `Data`:
 do {
-    switch try audd.streams.parseCallback(bodyData) {
+    switch try Streams.parseCallback(bodyData) {
     case .match(let match):
         print("\(match.song?.artist ?? "?") — \(match.song?.title ?? "?")")
     case .notification(let n):

@@ -42,7 +42,7 @@ is a convenience factory for the env-var path.
   for music recognition.
 - **Streams** — subscribe live audio streams and receive recognition events:
   ``Streams/add(url:radioID:callbacks:extraParameters:)``, ``Streams/longpoll(category:options:)``,
-  ``Streams/parseCallback(_:)``.
+  ``Streams/parseCallback(_:)-swift.type.method``.
 - **Lyrics** — ``Advanced/findLyrics(_:)``.
 - **Inspection hook** — ``AudDEvent`` lifecycle events for `recognize` and
   `recognizeEnterprise`, delivered to an opt-in `onEvent` callback for tracing.

@@ -154,9 +154,14 @@ public struct Streams: Sendable {
     /// - Throws: ``AudDError/serializationError(message:rawText:)`` if the body
     ///   isn't valid JSON or carries neither a `result` nor a `notification`.
     ///
-    /// This is a static-style pure function on the `Streams` namespace; no
-    /// network calls. Use it inside your HTTP handler that receives AudD
-    /// callbacks.
+    /// A pure function: it needs no client and no API token, and makes no
+    /// requests. Use it inside your HTTP handler that receives AudD callbacks.
+    public static func parseCallback(_ data: Data) throws -> CallbackEvent {
+        return try Audd_parseCallback(data)
+    }
+
+    /// The same as the static `Streams.parseCallback(_:)`, for code that has a
+    /// client at hand.
     public func parseCallback(_ data: Data) throws -> CallbackEvent {
         return try Audd_parseCallback(data)
     }
