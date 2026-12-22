@@ -542,7 +542,7 @@ func longpollTimestamp(_ value: Any?) -> Int? {
     case let i as Int:
         return i
     case let d as Double:
-        return d.isFinite ? Int(exactly: d.rounded(.towardZero)) : nil
+        return truncatedInt(d)
     default:
         return nil
     }

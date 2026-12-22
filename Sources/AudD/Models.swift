@@ -120,7 +120,8 @@ func decodeLenient<K: CodingKey>(
     }
 }
 
-/// `Int` target: doubles truncate, numeric strings parse exactly, bools map to
+/// `Int` target: doubles truncate (a double that doesn't fit in an `Int`
+/// degrades to `nil`), numeric strings parse exactly, bools map to
 /// `0`/`1`; non-numeric strings and containers degrade to `nil`.
 func decodeLenient<K: CodingKey>(
     _ type: Int.Type,
@@ -132,11 +133,17 @@ func decodeLenient<K: CodingKey>(
     }
     switch lenientScalar(forKey: key, in: container) {
     case .int(let i): return i
-    case .double(let d): return Int(d)
+    case .double(let d): return truncatedInt(d)
     case .bool(let b): return b ? 1 : 0
     case .string(let s): return Int(s.trimmingCharacters(in: .whitespaces))
     case nil: return nil
     }
+}
+
+/// The whole part of `value`, or `nil` when it doesn't fit in an `Int`:
+/// `Int(value)` would stop the program there.
+func truncatedInt(_ value: Double) -> Int? {
+    return Int(exactly: value.rounded(.towardZero))
 }
 
 /// `Double` target: ints convert, numeric strings parse; else `nil`.

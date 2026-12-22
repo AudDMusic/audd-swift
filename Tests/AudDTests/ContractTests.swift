@@ -373,6 +373,10 @@ final class ContractTests: XCTestCase {
         XCTAssertNil(coerceInt(["v": ["x": 1]]))            // object
         XCTAssertNil(coerceInt(["v": [1, 2]]))              // array
         XCTAssertNil(coerceInt([:]))                        // missing
+        XCTAssertNil(coerceInt(["v": 1e19]))                // doesn't fit in an Int
+        XCTAssertNil(coerceInt(["v": -1e19]))
+        XCTAssertNil(coerceInt(["v": 9223372036854775808.0]))
+        XCTAssertNil(coerceInt(["v": "1e19"]))
 
         // expect String --------------------------------------------------
         XCTAssertEqual(coerceString(["v": 123]), "123")     // int → "123" (no ".0")

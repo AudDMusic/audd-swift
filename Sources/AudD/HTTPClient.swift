@@ -325,7 +325,7 @@ func makeMultipartBody(fields: [String: String], filePart: FilePart?, boundary: 
     }
     if let filePart {
         data.append("--\(boundary)\(crlf)".data(using: .utf8)!)
-        let disposition = "Content-Disposition: form-data; name=\"file\"; filename=\"\(filePart.name)\"\(crlf)"
+        let disposition = "Content-Disposition: form-data; name=\"file\"; filename=\"\(headerFileName(filePart.name))\"\(crlf)"
         data.append(disposition.data(using: .utf8)!)
         data.append("Content-Type: \(filePart.mime)\(crlf)\(crlf)".data(using: .utf8)!)
         data.append(filePart.data)
@@ -333,6 +333,22 @@ func makeMultipartBody(fields: [String: String], filePart: FilePart?, boundary: 
     }
     data.append("--\(boundary)--\(crlf)".data(using: .utf8)!)
     return data
+}
+
+/// `name` as it stands between the quotation marks of a multipart header. A
+/// quotation mark or a line break in it is percent-encoded, as browsers do it:
+/// written as it is, it would end the file name or the header.
+func headerFileName(_ name: String) -> String {
+    var encoded = String.UnicodeScalarView()
+    for scalar in name.unicodeScalars {
+        switch scalar {
+        case "\"": encoded.append(contentsOf: "%22".unicodeScalars)
+        case "\r": encoded.append(contentsOf: "%0D".unicodeScalars)
+        case "\n": encoded.append(contentsOf: "%0A".unicodeScalars)
+        default: encoded.append(scalar)
+        }
+    }
+    return String(encoded)
 }
 
 /// `application/x-www-form-urlencoded` body. Every byte outside the RFC 3986

@@ -396,6 +396,12 @@ final class RecognitionTests: XCTestCase {
         await audd.close()
     }
 
+    func testAFileNameStaysInsideItsQuotationMarks() {
+        let part = FilePart(name: "a \"b\"\r\nX: 1\n.mp3", mime: "application/octet-stream", data: Data("audio".utf8))
+        let body = String(decoding: makeMultipartBody(fields: [:], filePart: part, boundary: "B"), as: UTF8.self)
+        XCTAssertTrue(body.contains("name=\"file\"; filename=\"a %22b%22%0D%0AX: 1%0A.mp3\"\r\nContent-Type: "), body)
+    }
+
     // MARK: - Attempts
 
     func testMaxRetriesZeroOrNegativeMakesOneAttempt() async throws {

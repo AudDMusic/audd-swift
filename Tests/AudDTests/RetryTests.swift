@@ -112,16 +112,24 @@ final class RetryTests: XCTestCase {
         }
     }
 
+    func testANegativeBackoffFactorMeansNoPause() async throws {
+        let attempts = try await attemptsWhenEveryRequestFails(with: .cannotFindHost, backoffFactor: -1) { audd in
+            _ = try await audd.recognize("https://audd.tech/example.mp3")
+        }
+        XCTAssertEqual(attempts, 3)
+    }
+
     /// Lets every request fail with `code`, and returns how many the call sent.
     private func attemptsWhenEveryRequestFails(
         with code: URLError.Code,
+        backoffFactor: Double = 0.001,
         call: (AudD) async throws -> Void
     ) async throws -> Int {
         MockURLProtocol.reset()
         MockURLProtocol.register { _ in throw URLError(code) }
         let session = mockSession()
         let audd = try AudD(
-            apiToken: "test", maxRetries: 3, backoffFactor: 0.001,
+            apiToken: "test", maxRetries: 3, backoffFactor: backoffFactor,
             urlSession: session, enterpriseURLSession: session
         )
         do {

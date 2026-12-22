@@ -206,6 +206,31 @@ final class StreamsTests: XCTestCase {
         XCTAssertNil(notification.time)
     }
 
+    /// Anyone can POST to a callback URL. A number that doesn't fit in an `Int`
+    /// is `nil`; it must not stop the program.
+    func testParseCallbackWithNumbersThatDoNotFit() throws {
+        for number in ["1e19", "-1e19", "99999999999999999999", "-99999999999999999999", "9223372036854775808", #""1e19""#] {
+            let song = Data("{\"result\":{\"radio_id\":\(number),\"play_length\":\(number),\"results\":[{\"title\":\"T\",\"score\":\(number),\"audio_id\":\(number)}]}}".utf8)
+            guard case .match(let match) = try Audd_parseCallback(song) else {
+                XCTFail("expected .match for \(number)"); return
+            }
+            XCTAssertNil(match.radioID, number)
+            XCTAssertNil(match.playLength, number)
+            XCTAssertNil(match.song?.score, number)
+            XCTAssertNil(match.song?.audioID, number)
+            XCTAssertEqual(match.song?.title, "T", number)
+
+            let problem = Data("{\"notification\":{\"radio_id\":\(number),\"notification_code\":\(number),\"notification_message\":\"m\"},\"time\":\(number)}".utf8)
+            guard case .notification(let notification) = try Audd_parseCallback(problem) else {
+                XCTFail("expected .notification for \(number)"); return
+            }
+            XCTAssertNil(notification.radioID, number)
+            XCTAssertNil(notification.notificationCode, number)
+            XCTAssertNil(notification.time, number)
+            XCTAssertEqual(notification.notificationMessage, "m", number)
+        }
+    }
+
     func testParseCallbackNotificationOfTheWrongTypeNeverHidesAResult() throws {
         for value in ["null", "[]", #""x""#] {
             let body = Data("{\"notification\":\(value),\"result\":{\"results\":[{\"title\":\"T\"}]}}".utf8)
