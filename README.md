@@ -92,22 +92,21 @@ By default `recognize` returns the core tags plus AudD's universal song link —
 import AudD
 
 let audd = try AudD(apiToken: "your-api-token")
-guard let result = try await audd.recognize("https://audd.tech/example.mp3") else {
+if let result = try await audd.recognize("https://audd.tech/example.mp3") {
+    // Core tags
+    print(result.artist ?? "", "—", result.title ?? "")
+    print(result.album ?? "", result.releaseDate ?? "", result.label ?? "")
+
+    // AudD's universal song page — links into every provider
+    print(result.songLink ?? "")
+
+    // Helpers — driven off songLink, work without any `returnMetadata` opt-in
+    print(result.thumbnailURL ?? "")            // cover-art URL, or nil
+    print(result.streamingUrl(.spotify) ?? "")  // direct or lis.tn redirect, or nil
+    print(result.streamingUrls())               // [.spotify: "...", .deezer: "...", ...]
+} else {
     print("no match")
-    return
 }
-
-// Core tags
-print(result.artist ?? "", "—", result.title ?? "")
-print(result.album ?? "", result.releaseDate ?? "", result.label ?? "")
-
-// AudD's universal song page — links into every provider
-print(result.songLink ?? "")
-
-// Helpers — driven off songLink, work without any `returnMetadata` opt-in
-print(result.thumbnailURL ?? "")            // cover-art URL, or nil
-print(result.streamingUrl(.spotify) ?? "")  // direct or lis.tn redirect, or nil
-print(result.streamingUrls())               // [.spotify: "...", .deezer: "...", ...]
 ```
 
 If you need provider-specific metadata blocks, opt in per call. Request only what you need — each provider you ask for adds latency:
@@ -179,7 +178,8 @@ case (and on `detail.kind` for API errors) to handle whole families:
 import AudD
 
 do {
-    _ = try await audd.recognize("https://example.mp3")
+    let audd = try AudD(apiToken: "your-api-token")
+    _ = try await audd.recognize("https://audd.tech/example.mp3")
 } catch let AudDError.api(detail) where detail.kind == .authentication {
     // 900 / 901 / 903
     print("check your token: [#\(detail.errorCode)] \(detail.message)")
@@ -198,6 +198,9 @@ do {
 } catch AudDError.serializationError(let message, _) {
     // 2xx with malformed JSON
     print("decode: \(message)")
+} catch {
+    // no token, a file that doesn't exist, or a cancelled task
+    print(error.localizedDescription)
 }
 ```
 
@@ -214,6 +217,9 @@ The `AudDErrorKind` enum maps the AudD numeric error catalog to families:
 ```swift
 import AudD
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking // URLSession on Linux
+#endif
 
 let session = URLSession(configuration: .ephemeral)
 
@@ -278,7 +284,7 @@ try await audd.streams.setCallbackURL("https://your.server/audd-callback")
 try await audd.streams.add(url: "https://your.stream.url/listen.m3u8", radioID: 42)
 
 for stream in try await audd.streams.list() {
-    print(stream.radioID, stream.url, stream.streamRunning)
+    print(stream.radioID ?? 0, stream.url ?? "?", stream.streamRunning == true ? "running" : "not running")
 }
 ```
 
