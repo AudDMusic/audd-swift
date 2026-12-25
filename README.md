@@ -17,7 +17,7 @@ The API itself is so simple that it can easily be used even without an SDK: [doc
 In `Package.swift`, add the package to `dependencies`:
 
 ```swift
-.package(url: "https://github.com/AudDMusic/audd-swift", from: "1.6.0"),
+.package(url: "https://github.com/AudDMusic/audd-swift", from: "1.5.22"),
 ```
 
 and its product to your target's `dependencies`:
