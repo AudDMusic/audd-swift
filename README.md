@@ -17,7 +17,7 @@ The API itself is so simple that it can easily be used even without an SDK: [doc
 In `Package.swift`, add the package to `dependencies`:
 
 ```swift
-.package(url: "https://github.com/AudDMusic/audd-swift", from: "1.5.22"),
+.package(url: "https://github.com/AudDMusic/audd-swift", from: "1.6.0"),
 ```
 
 and its product to your target's `dependencies`:
@@ -245,15 +245,16 @@ multi-hour file processing without affecting your standard-endpoint timeouts.
 
 | Class | Endpoints | Retried on |
 |---|---|---|
-| Recognition | `recognize`, `recognizeEnterprise`, `advanced.*` | connection errors (DNS, connect, TLS, a timeout, a lost connection) and 5xx responses |
+| Recognition | `recognize`, `recognizeEnterprise`, `advanced.*` | failures to connect (DNS, connect, TLS, no network) and 5xx responses |
 | Read | `streams.list`, `streams.getCallbackURL`, longpoll | any network error, plus 408, 429, and 5xx |
-| Mutating | `streams.setCallbackURL`, `streams.add`, `streams.delete` | the same connection errors only — never 5xx (the change may already have been applied) |
+| Mutating | `streams.setCallbackURL`, `streams.add`, `streams.delete` | failures to connect only — never 5xx (the change may already have been applied) |
 | Critical | `customCatalog.add` | never retried automatically: check the error before sending it again (an upload to an `audioID` that already holds a song replaces it) |
 
-A timeout or a lost connection can also come after the upload, and a 5xx
-response always does, so a retry can send the audio again. `maxRetries` counts
-every attempt, the first one included: with `0` or `1`, every call is sent
-once. Cancelling the task that awaits a call cancels its request and throws
+A recognition that times out, or whose connection breaks after the audio was
+sent, isn't sent again, because the server may already have it. A 5xx response
+arrives after the upload, so each retry sends the audio again. `maxRetries`
+counts every attempt, the first one included: with `0` or `1`, every call is
+sent once. Cancelling the task that awaits a call cancels its request and throws
 `CancellationError`.
 
 **Inspection.** Pass `onEvent:` to receive an `AudDEvent` for every
@@ -292,7 +293,7 @@ The callback POSTs raw bytes; parse them into a typed match or notification:
 ```swift
 // In your webhook handler, given the raw POST body as `Data`:
 do {
-    switch try audd.streams.parseCallback(bodyData) {
+    switch try Streams.parseCallback(bodyData) {
     case .match(let match):
         print("\(match.song?.artist ?? "?") — \(match.song?.title ?? "?")")
     case .notification(let n):
@@ -312,9 +313,10 @@ A match is one play of a song. `match.song` is the top match;
 `match.alternatives` can have other candidates for the same play, sometimes
 with a different artist or title.
 
-`parseCallback(_:)` is a pure function and sends no request. Use it inside
-whichever HTTP framework receives your AudD callbacks (Vapor, Hummingbird,
-queue replay tool, etc.).
+`Streams.parseCallback(_:)` is a pure function: a server that only receives
+callbacks needs no client and no API token. Use it inside whichever HTTP
+framework receives your AudD callbacks (Vapor, Hummingbird, queue replay tool,
+etc.).
 
 #### Per-framework wiring
 
@@ -325,13 +327,11 @@ import AudD
 import Vapor
 
 func routes(_ app: Application) throws {
-    let audd = try AudD() // reads AUDD_API_TOKEN
-
     // By default, Vapor refuses a body over 16 KB. A callback with metadata can be larger.
     app.on(.POST, "audd-callback", body: .collect(maxSize: "1mb")) { req async -> HTTPStatus in
         do {
             let body = Data(buffer: req.body.data ?? ByteBuffer())
-            switch try audd.streams.parseCallback(body) {
+            switch try Streams.parseCallback(body) {
             case .match(let match):
                 req.logger.info("\(match.song?.artist ?? "?") — \(match.song?.title ?? "?")")
             case .notification(let n):
@@ -353,13 +353,12 @@ import AudD
 import Foundation
 import Hummingbird
 
-let audd = try AudD() // reads AUDD_API_TOKEN
 let router = Router()
 
 router.post("/audd-callback") { request, context -> HTTPResponse.Status in
     do {
         let body = try await request.body.collect(upTo: 1 << 20)
-        switch try audd.streams.parseCallback(Data(buffer: body)) {
+        switch try Streams.parseCallback(Data(buffer: body)) {
         case .match(let match):
             context.logger.info("\(match.song?.artist ?? "?") — \(match.song?.title ?? "?")")
         case .notification(let n):
