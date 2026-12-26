@@ -264,6 +264,75 @@ final class StreamsTests: XCTestCase {
         }
     }
 
+    /// Nothing in a body may end the program, whatever stack the thread has.
+    func testParseCallbackWithNestedListsAndASmallStack() {
+        let places = [
+            #"{"result":{"radio_id":1,"results":[{"artist":"A","title":"T","x":@}]}}"#,
+            #"{"result":{"radio_id":1,"results":[{"artist":"A","title":"T"}],"x":@}}"#,
+            #"{"notification":{"radio_id":1,"notification_code":650,"x":@}}"#,
+            #"{"x":@}"#,
+        ]
+        let done = expectation(description: "every body is read or refused")
+        let thread = Thread {
+            for place in places {
+                for (open, close) in [("[", "]"), (#"{"a":"#, "}")] {
+                    for levels in [20, 200, 500, 600, 5_000, 100_000] {
+                        let nested = String(repeating: open, count: levels) + "1" + String(repeating: close, count: levels)
+                        let body = Data(place.replacingOccurrences(of: "@", with: nested).utf8)
+                        let event = try? Streams.parseCallback(body)
+                        if levels == 20 && place != places[3] { XCTAssertNotNil(event, place) }
+                    }
+                }
+            }
+            // In UTF-16, the bytes of other characters look like quotation marks and brackets.
+            let nested = String(repeating: "[", count: 5_000) + String(repeating: "]", count: 5_000)
+            for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian, .utf16, .utf32] {
+                let body = #"{"result":{"radio_id":1,"results":[{"title":"\u{2200}","x":\#(nested)}]}}"#.data(using: encoding)!
+                XCTAssertNil(try? Streams.parseCallback(body), "\(encoding)")
+            }
+            done.fulfill()
+        }
+        #if os(Linux)
+        thread.stackSize = 128 * 1024 // what threads have in a program linked with musl
+        #else
+        thread.stackSize = 512 * 1024 // what a second thread has on Apple platforms
+        #endif
+        thread.start()
+        wait(for: [done], timeout: 60)
+    }
+
+    func testParseCallbackNestedTooDeeplyIsASerializationError() throws {
+        func body(_ levels: Int) -> String {
+            // Two levels come from the body and its notification block.
+            let lists = String(repeating: "[", count: levels - 2) + String(repeating: "]", count: levels - 2)
+            return #"{"notification":{"notification_code":650,"x":\#(lists)}}"#
+        }
+        guard case .notification(let notification) = try Streams.parseCallback(Data(body(32).utf8)) else {
+            XCTFail("expected .notification"); return
+        }
+        XCTAssertEqual(notification.notificationCode, 650)
+        XCTAssertThrowsError(try Streams.parseCallback(Data(body(33).utf8))) { error in
+            guard case AudDError.serializationError(let message, let rawText) = error else {
+                return XCTFail("\(error)")
+            }
+            XCTAssertEqual(message, "callback body has more than 32 nested levels")
+            XCTAssertEqual(rawText, body(33))
+        }
+    }
+
+    func testParseCallbackBracketsInTextsAreNotLevels() throws {
+        let brackets = String(repeating: "[{", count: 200)
+        for title in [brackets, "\"" + brackets, "\\", "\\\"" + brackets, "\u{2200}" + brackets] {
+            let song: [String: Any] = ["title": title, "artist": brackets]
+            let body = try JSONSerialization.data(withJSONObject: ["result": ["radio_id": 7, "results": [song]]])
+            guard case .match(let match) = try Streams.parseCallback(body) else {
+                XCTFail("expected .match for \(title)"); return
+            }
+            XCTAssertEqual(match.song?.title, title)
+            XCTAssertEqual(match.song?.artist, brackets)
+        }
+    }
+
     func testParseCallbackNeitherKeyThrows() throws {
         let body: [String: Any] = ["status": "weird"]
         let data = try JSONSerialization.data(withJSONObject: body)

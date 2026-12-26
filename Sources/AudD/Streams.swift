@@ -152,7 +152,8 @@ public struct Streams: Sendable {
     /// - Returns: ``CallbackEvent/match(_:)`` for a recognition event,
     ///   ``CallbackEvent/notification(_:)`` for a stream-lifecycle event.
     /// - Throws: ``AudDError/serializationError(message:rawText:)`` if the body
-    ///   isn't valid JSON or carries neither a `result` nor a `notification`.
+    ///   isn't valid JSON, has more than 32 nested levels, or carries neither a
+    ///   `result` nor a `notification`.
     ///
     /// A pure function: it needs no client and no API token, and makes no
     /// requests. Use it inside your HTTP handler that receives AudD callbacks.
@@ -571,6 +572,43 @@ func Audd_deriveLongpollCategory(apiToken: String, radioID: Int) -> String {
     return String(outer.prefix(9))
 }
 
+/// A callback has a few nested levels. Decoding needs some stack for each of them,
+/// so a body with thousands of brackets would use up the stack of its thread and end
+/// the whole process.
+private let maximumCallbackLevels = 32
+
+/// Throws if `data` isn't UTF-8 text or has more than ``maximumCallbackLevels`` nested levels.
+private func checkCallbackLevels(_ data: Data) throws {
+    // JSON has no zero bytes in UTF-8. The parser would also read UTF-16 and UTF-32, where
+    // the bytes of other characters look like quotation marks and brackets.
+    guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
+        throw AudDError.serializationError(message: "callback body is not UTF-8 text", rawText: "")
+    }
+    var level = 0
+    var inText = false
+    var escaped = false
+    for byte in text.utf8 {
+        if escaped {
+            escaped = false
+        } else if inText {
+            escaped = byte == UInt8(ascii: "\\")
+            inText = byte != UInt8(ascii: "\"")
+        } else if byte == UInt8(ascii: "\"") {
+            inText = true
+        } else if byte == UInt8(ascii: "[") || byte == UInt8(ascii: "{") {
+            level += 1
+            if level > maximumCallbackLevels {
+                throw AudDError.serializationError(
+                    message: "callback body has more than \(maximumCallbackLevels) nested levels",
+                    rawText: text
+                )
+            }
+        } else if byte == UInt8(ascii: "]") || byte == UInt8(ascii: "}") {
+            level -= 1
+        }
+    }
+}
+
 /// Parse a callback POST body (raw bytes) into a typed match or notification.
 ///
 /// Recognition callbacks have an outer `result` block; notification callbacks
@@ -579,6 +617,7 @@ func Audd_deriveLongpollCategory(apiToken: String, radioID: Int) -> String {
 func Audd_parseCallback(_ data: Data) throws -> CallbackEvent {
     let raw: [String: Any]
     do {
+        try checkCallbackLevels(data)
         guard let parsed = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) as? [String: Any] else {
             throw AudDError.serializationError(
                 message: "callback body is not a JSON object",
