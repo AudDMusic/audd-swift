@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository is the official Swift package for the AudD music recognition API (library product `AudD`; iOS 15+, macOS 12+, watchOS 8+, tvOS 15+, visionOS 1+, Linux; Swift 5.9+). It wraps the HTTP API (`https://api.audd.io/`, `https://enterprise.audd.io/`): recognition, enterprise recognition of long files, streams and longpoll, custom catalog uploads.
+This repository is the official Swift package for the AudD music recognition API (library product `AudD`; iOS 15+, macOS 12+, watchOS 8+, tvOS 15+, visionOS 1+, Linux; Swift 5.9+). It wraps the API (`https://api.audd.io/`, `https://enterprise.audd.io/`): recognition, enterprise recognition of long files, streams and longpoll, custom catalog uploads.
 
 ## Layout
 

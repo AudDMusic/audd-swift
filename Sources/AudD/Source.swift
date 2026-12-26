@@ -16,7 +16,10 @@ public enum Source: @unchecked Sendable {
     /// Use `.url(URL(string: "https://...")!)`.
     case url(URL)
 
-    /// A local file path. The SDK opens a fresh handle on each retry attempt.
+    /// A local file path. The SDK opens the file again on each retry attempt.
+    /// A file larger than 10 MB is sent from the disk, not from the memory; for
+    /// that, the SDK writes the request to a temporary file that only this user
+    /// can read, and deletes it afterwards.
     case file(URL)
 
     /// Raw bytes. The buffer is reused across retries.
@@ -41,13 +44,19 @@ struct FilePart: Sendable {
     var name: String
     var mime: String
     var data: Data
+    /// A large file, which is sent from the disk. `data` is empty then.
+    var largeFile: URL?
 }
+
+/// A larger file is sent from the disk.
+let mostBytesInMemory = 10_000_000
 
 /// Returns a re-opener closure. Calling it produces a fresh `PreparedRequest`
 /// per retry attempt.
 ///
 /// - For `.url`: each call returns a tiny `PreparedRequest` with `url=...` only.
-/// - For `.file`: each call reads the file fresh.
+/// - For `.file`: each call reads the file fresh, except for a large one: the
+///   HTTP layer reads that one while it writes the request to the disk.
 /// - For `.data`: each call references the same buffer.
 /// - For `.stream`: the stream is drained once into memory on first call,
 ///   then reused. (Cannot rewind an `InputStream` portably.)
@@ -75,20 +84,14 @@ func prepareSource(_ source: Source) throws -> @Sendable () throws -> PreparedRe
         }
         let name = fileURL.lastPathComponent
         return {
-            let data: Data
-            do {
-                data = try Data(contentsOf: fileURL)
-            } catch {
-                throw AudDError.invalidArgument(
-                    "Could not read file at \(fileURL.path): \(error.localizedDescription)"
-                )
-            }
+            let isLarge = largeFileIsReadable(fileURL)
             return PreparedRequest(
                 formFields: [:],
                 filePart: FilePart(
                     name: name.isEmpty ? "upload.bin" : name,
                     mime: "application/octet-stream",
-                    data: data
+                    data: isLarge ? Data() : try readFile(fileURL),
+                    largeFile: isLarge ? fileURL : nil
                 )
             )
         }
@@ -113,6 +116,24 @@ func prepareSource(_ source: Source) throws -> @Sendable () throws -> PreparedRe
             try cache.dataForAttempt()
         }
     }
+}
+
+/// Reads a whole file into memory.
+func readFile(_ file: URL) throws -> Data {
+    do {
+        return try Data(contentsOf: file)
+    } catch {
+        throw AudDError.invalidArgument("Could not read file at \(file.path): \(error.localizedDescription)")
+    }
+}
+
+/// Whether `file` is a regular file that's larger than what's kept in memory.
+private func largeFileIsReadable(_ file: URL) -> Bool {
+    guard let about = try? FileManager.default.attributesOfItem(atPath: file.resolvingSymlinksInPath().path),
+          about[.type] as? FileAttributeType == .typeRegular,
+          let size = about[.size] as? NSNumber
+    else { return false }
+    return size.int64Value > Int64(mostBytesInMemory) && FileManager.default.isReadableFile(atPath: file.path)
 }
 
 /// `@unchecked Sendable`: the buffer is invoked once per retry attempt by the

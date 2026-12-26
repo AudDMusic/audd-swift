@@ -609,6 +609,7 @@ final class HangingURLProtocol: URLProtocol {
 func hangingSession() -> URLSession {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [HangingURLProtocol.self]
+    config.urlCache = nil // as in the SDK's own session
     config.timeoutIntervalForRequest = 60
     config.timeoutIntervalForResource = 60
     return URLSession(configuration: config)

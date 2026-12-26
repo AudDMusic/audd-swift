@@ -93,6 +93,7 @@ enum MockHandlerSkip: Error {
 func mockSession() -> URLSession {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [MockURLProtocol.self]
+    config.urlCache = nil // as in the SDK's own session
     config.timeoutIntervalForRequest = 5.0
     config.timeoutIntervalForResource = 5.0
     return URLSession(configuration: config)

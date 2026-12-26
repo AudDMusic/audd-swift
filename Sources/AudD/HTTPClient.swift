@@ -1,14 +1,14 @@
-// HTTP transport. URLSession-based; no third-party deps (spec). Uses
-// async/await throughout. Multipart bodies are built in-memory because:
-// * URLSession's multipart upload from a stream requires Content-Length up-front
-//   and is awkward to compose portably (especially on Linux).
-// * Source `.file` is read into memory anyway by `prepareSource` so that a
-//   retry can re-issue the body. So we already have bytes; just frame them.
+// HTTP transport. URLSession-based; no third-party dependencies. Uses
+// async/await throughout. The body of an upload is built in memory, and for a
+// large file in a temporary file: URLSession can send a body from the disk only
+// if the file has all of it, and a body from a stream has no Content-Length.
 //
 // HTTPClient lifetime: the `URLSession` is owned by the client (constructed once)
 // and invalidated on `close()`/deinit. Users may inject a custom `URLSession`
 // for proxy/mTLS scenarios.
-import Foundation
+//
+// `@preconcurrency import` for Foundation — see AudD.swift for the rationale.
+@preconcurrency import Foundation
 
 #if canImport(FoundationNetworking)
 // Linux's Foundation splits URLSession into FoundationNetworking.
@@ -117,14 +117,26 @@ final class HTTPClient: @unchecked Sendable {
         let boundary = "----AudDSwiftBoundary-\(UUID().uuidString)"
         var fields = prepared.formFields
         fields["api_token"] = apiToken
-        let body = makeMultipartBody(fields: fields, filePart: prepared.filePart, boundary: boundary)
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         request.setValue(UserAgent.string(), forHTTPHeaderField: "User-Agent")
-        request.httpBody = body
         request.timeoutInterval = timeouts.resource
+
+        var filePart = prepared.filePart
+        if let file = filePart?.largeFile {
+            let empty = makeMultipartBody(fields: fields, filePart: filePart, boundary: boundary)
+            let end = multipartEnd(boundary: boundary)
+            if let body = try? await writeUpload(start: empty.dropLast(end.count), file: file, end: end) {
+                defer { try? FileManager.default.removeItem(at: body.deletingLastPathComponent()) }
+                let (data, response) = try await performDataTask(session: session, request: request, bodyFile: body)
+                return HTTPResponseEnvelope.parse(data: data, response: response)
+            }
+            // There's no room for the temporary file, for example: send it from the memory.
+            filePart?.data = try readFile(file)
+        }
+        request.httpBody = makeMultipartBody(fields: fields, filePart: filePart, boundary: boundary)
 
         let (data, response) = try await dataTask(request: request)
         return HTTPResponseEnvelope.parse(data: data, response: response)
@@ -201,18 +213,26 @@ final class ManagedSession: @unchecked Sendable {
             let config = URLSessionConfiguration.default
             config.timeoutIntervalForRequest = timeouts.connect
             config.timeoutIntervalForResource = timeouts.resource
+            // Answers aren't cached. On Linux, cancelling a task while Foundation looks
+            // for a cached answer can also end the program.
+            config.urlCache = nil
             self.session = URLSession(configuration: config)
             self.ownsSession = true
         }
     }
 
-    /// A data task, or `nil` once an SDK-owned session has been closed.
+    /// A data task, or `nil` once an SDK-owned session has been closed. With a
+    /// `bodyFile`, the content of that file is the body of the request.
     func makeDataTask(
         with request: URLRequest,
+        bodyFile: URL?,
         completionHandler: @escaping @Sendable (Data?, URLResponse?, Error?) -> Void
     ) -> URLSessionDataTask? {
         lock.lock(); defer { lock.unlock() }
         if closed && ownsSession { return nil }
+        if let bodyFile {
+            return session.uploadTask(with: request, fromFile: bodyFile, completionHandler: completionHandler)
+        }
         return session.dataTask(with: request, completionHandler: completionHandler)
     }
 
@@ -249,12 +269,12 @@ struct ClientClosedError: LocalizedError {
 ///
 /// Linux Foundation through Swift 5.10 lacks the throwing async
 /// `URLSession.data(for:)`, so the completion-handler API is bridged here.
-func performDataTask(session: ManagedSession, request: URLRequest) async throws -> (Data, URLResponse) {
+func performDataTask(session: ManagedSession, request: URLRequest, bodyFile: URL? = nil) async throws -> (Data, URLResponse) {
     try Task.checkCancellation()
     let handle = DataTaskHandle()
     return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(Data, URLResponse), Error>) in
-            let made = session.makeDataTask(with: request) { data, response, error in
+            let made = session.makeDataTask(with: request, bodyFile: bodyFile) { data, response, error in
                 if let error {
                     if handle.isCancelled, (error as? URLError)?.code == .cancelled {
                         continuation.resume(throwing: CancellationError())
@@ -329,10 +349,59 @@ func makeMultipartBody(fields: [String: String], filePart: FilePart?, boundary: 
         data.append(disposition.data(using: .utf8)!)
         data.append("Content-Type: \(filePart.mime)\(crlf)\(crlf)".data(using: .utf8)!)
         data.append(filePart.data)
-        data.append(crlf.data(using: .utf8)!)
     }
-    data.append("--\(boundary)--\(crlf)".data(using: .utf8)!)
+    data.append(filePart == nil ? multipartEnd(boundary: boundary).dropFirst(2) : multipartEnd(boundary: boundary))
     return data
+}
+
+/// What follows the last part of a multipart body, with the line break that ends the part.
+func multipartEnd(boundary: String) -> Data {
+    return Data("\r\n--\(boundary)--\r\n".utf8)
+}
+
+/// Writes the body of an upload to a file in a new temporary folder, on a queue
+/// of its own, so that a large file doesn't keep Swift's threads busy. The body
+/// has the token in it, so other users of the computer can't open the folder.
+func writeUpload(start: Data, file: URL, end: Data) async throws -> URL {
+    return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
+        DispatchQueue.global(qos: .userInitiated).async {
+            let folder = FileManager.default.temporaryDirectory
+                .appendingPathComponent("audd-upload-\(UUID().uuidString)")
+            let target = folder.appendingPathComponent("body")
+            do {
+                try FileManager.default.createDirectory(
+                    at: folder, withIntermediateDirectories: false,
+                    attributes: [.posixPermissions: NSNumber(value: 0o700)]
+                )
+                try Data(start).write(to: target)
+                let output = try FileHandle(forWritingTo: target)
+                defer { try? output.close() }
+                try output.seekToEnd()
+                let input = try FileHandle(forReadingFrom: file)
+                defer { try? input.close() }
+                while try copyPart(from: input, to: output) {}
+                try output.write(contentsOf: end)
+                continuation.resume(returning: target)
+            } catch {
+                try? FileManager.default.removeItem(at: folder)
+                continuation.resume(throwing: error)
+            }
+        }
+    }
+}
+
+/// Copies the next part of `input`. Returns `false` at its end.
+private func copyPart(from input: FileHandle, to output: FileHandle) throws -> Bool {
+    func copy() throws -> Bool {
+        guard let part = try input.read(upToCount: 1_000_000), !part.isEmpty else { return false }
+        try output.write(contentsOf: part)
+        return true
+    }
+    #if canImport(ObjectiveC)
+    return try autoreleasepool(invoking: copy) // or the parts stay in memory until the end
+    #else
+    return try copy()
+    #endif
 }
 
 /// `name` as it stands between the quotation marks of a multipart header. A
