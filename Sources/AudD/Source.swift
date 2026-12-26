@@ -1,7 +1,7 @@
-// Source enum + the C1 per-attempt re-opener pattern.
+// Source enum + the per-attempt re-opener.
 //
 // URLSession does NOT auto-rewind file handles between requests, so the
-// re-opener returns a fresh request body on every retry attempt. See spec §7.1.
+// re-opener returns a fresh request body on every retry attempt.
 //
 // Public API: `Source` is what callers pass; internally we transform it into a
 // closure of type `() throws -> RequestBody` that's invoked once per attempt.
@@ -23,8 +23,7 @@ public enum Source: @unchecked Sendable {
     case data(Data)
 
     /// An `InputStream`. The SDK reads it ONCE into memory; retries use the
-    /// buffered bytes. (Streaming-without-buffering would prevent retry, which
-    /// the spec disallows. This matches audd-python's behavior for non-tell()-able streams.)
+    /// buffered bytes.
     case stream(InputStream, name: String? = nil)
 }
 

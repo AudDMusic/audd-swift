@@ -1,4 +1,4 @@
-// User-Agent string sent on every request. Spec §7.6.
+// User-Agent string sent on every request.
 import Foundation
 
 #if canImport(Darwin)

@@ -153,8 +153,8 @@ let artwork = result.appleMusic?.extras["artwork"]?.value
 let raw = result.rawResponse.value
 ```
 
-This is the supported API for fields outside the typed surface. Beta features
-and per-account custom fields show up here.
+This is the supported API for fields outside the typed surface, such as
+per-account custom fields.
 
 For sending arbitrary form fields the typed parameters don't cover, pass an
 `extraParameters` map:

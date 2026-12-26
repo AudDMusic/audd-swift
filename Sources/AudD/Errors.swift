@@ -1,5 +1,5 @@
-// Single error enum for the SDK, mirroring the Python hierarchy via cases plus
-// an `errorCode` discriminator on `.api(...)`. See design spec §6.
+// Single error enum for the SDK, with an `errorCode` discriminator on
+// `.api(...)`.
 //
 // Pattern-match for type-narrowing:
 //   do {
@@ -90,7 +90,7 @@ public enum AudDError: Error, Sendable {
 
     /// SDK configuration problem detected before any request is sent — e.g.
     /// missing api_token (no explicit value and `AUDD_API_TOKEN` env var unset),
-    /// invalid token rotation. See spec §7.11.
+    /// invalid token rotation.
     case configuration(String)
 }
 
@@ -121,7 +121,6 @@ extension AudDError: LocalizedError {
 enum AudDErrorCodes {
     /// Server returns code 51 with `status=error` but the response may also
     /// contain a usable result; we treat this as a deprecation pass-through.
-    /// See spec §6.5.
     static let deprecatedParams = 51
 
     /// `getCallbackUrl` returns code 19 when no callback URL is configured for
@@ -172,7 +171,7 @@ func brandedMessage(from result: Any?) -> String? {
     return parts.isEmpty ? nil : parts.joined(separator: " — ")
 }
 
-/// Override message for 904 raised from `custom_catalog.add` specifically. See spec §6.4.
+/// Override message for 904 raised from `custom_catalog.add` specifically.
 func customCatalogAccessMessage(serverMessage: String) -> String {
     return """
     Adding songs to your custom catalog requires enterprise access that isn't enabled on your account.
@@ -188,7 +187,7 @@ func customCatalogAccessMessage(serverMessage: String) -> String {
 /// Translate a server `status: error` body into an `AudDError.api(...)`.
 ///
 /// `customCatalogContext` flips a 904 from `.subscription` to `.customCatalogAccess`
-/// and rewrites the user-facing message per spec §6.4.
+/// and rewrites the user-facing message.
 func makeAPIError(
     from body: [String: Any],
     httpStatus: Int,

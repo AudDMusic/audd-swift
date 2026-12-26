@@ -1,9 +1,9 @@
 // Codable models. Every model uses a custom `init(from:)` that captures any
 // unknown keys into `extras: [String: AnyCodable]` and the full payload into
-// `rawResponse: AnyCodable?` for forward compatibility (spec §5.2).
+// `rawResponse: AnyCodable?`.
 import Foundation
 
-// MARK: - Streaming providers (spec §4.3)
+// MARK: - Streaming providers
 
 /// Streaming services supported by the `streamingUrl(_:)` helper. The raw
 /// values are the API's names for them.
@@ -465,7 +465,7 @@ public struct RecognitionResult: Sendable, Equatable, Decodable {
 
     /// Direct or redirect URL for a streaming provider, with smart fallback.
     ///
-    /// Resolution order (spec §4.3):
+    /// Resolution order:
     /// 1. **Direct URL from the metadata block** when the user requested that
     ///    provider via `return=...` — `apple_music.url`,
     ///    `spotify.external_urls.spotify` (or `spotify.uri` as a secondary
@@ -730,9 +730,9 @@ public struct Stream: Sendable, Equatable, Decodable {
     }
 }
 
-/// One candidate song in a stream-callback / longpoll recognition match. Almost
-/// every match has exactly one song; multiple candidates only appear when the
-/// same fingerprint resolves to several near-identical catalog records.
+/// One candidate song in a stream-callback / longpoll recognition match. A
+/// match's `song` is the top match; its `alternatives` are other candidates for
+/// the same play.
 public struct StreamCallbackSong: Sendable, Equatable, Decodable {
     /// The `audio_id` you assigned when adding the song to your custom
     /// catalog. `nil` for public-catalog matches.

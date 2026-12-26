@@ -1,4 +1,4 @@
-// Cost-aware retry policy. See spec §7.1.
+// Cost-aware retry policy.
 //
 //   READ        — idempotent reads (streams.list, streams.getCallbackUrl):
 //                 retry on 408 / 429 / 5xx + any connection error.

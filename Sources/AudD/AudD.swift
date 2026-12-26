@@ -1,4 +1,4 @@
-// Top-level AudD client. See spec §4.
+// Top-level AudD client.
 //
 // Async-only (Swift idiom — no completion-handler wrappers). Concurrency-safe
 // via `actor` (every public method is `async`).
@@ -19,10 +19,10 @@
 @preconcurrency import FoundationNetworking
 #endif
 
-/// Environment variable consulted when `apiToken` is omitted or empty. See spec §7.11.
+/// Environment variable consulted when `apiToken` is omitted or empty.
 let auddTokenEnvVar = "AUDD_API_TOKEN"
 
-/// Inspection event emitted by the SDK request lifecycle (spec §7.7a).
+/// Inspection event emitted by the SDK request lifecycle.
 /// Frozen, plain-data; never carries the api_token or the request body bytes.
 public struct AudDEvent: Sendable {
     public enum Kind: String, Sendable {
@@ -123,7 +123,7 @@ public actor AudD {
 
     /// Construct with an explicit token, or pass `nil`/empty string to read
     /// `AUDD_API_TOKEN` from the environment. Throws `AudDError.configuration`
-    /// if neither is set. See spec §7.11.
+    /// if neither is set.
     ///
     /// - Parameters:
     ///   - maxRetries: total attempts per call, the first one included; values
@@ -131,7 +131,7 @@ public actor AudD {
     ///     the endpoint (see ``RetryClass``).
     ///   - backoffFactor: initial pause between attempts, in seconds (jittered,
     ///     doubling per attempt).
-    ///   - onEvent: optional inspection hook (spec §7.7a) for `recognize` and
+    ///   - onEvent: optional inspection hook for `recognize` and
     ///     `recognizeEnterprise`. Receives one event per request lifecycle
     ///     phase: `.request` before the request leaves, `.response` once a
     ///     response is decoded, `.exception` if the request failed (network,
@@ -162,7 +162,7 @@ public actor AudD {
     /// Rotate the api_token used for subsequent requests. In-flight requests
     /// continue with the previous token (no abort) — the underlying
     /// `HTTPClient` snapshots the token at request build time. Thread-safe via
-    /// actor isolation here, plus an internal lock on `HTTPClient`. Spec §7.10.
+    /// actor isolation here, plus an internal lock on `HTTPClient`.
     ///
     /// Throws `AudDError.configuration` when called with an empty string.
     public func setApiToken(_ newToken: String) throws {
@@ -578,7 +578,7 @@ func runWithRetry(
 }
 
 /// Inspect a top-level response envelope, raise typed errors for obvious
-/// failures, else return the JSON body dict. Spec §6.6 + §6.5.
+/// failures, else return the JSON body dict.
 func decodeOrThrow(_ envelope: HTTPResponseEnvelope) throws -> [String: Any] {
     // Non-2xx with non-JSON body → AudDError.serverError (preserves status). Spec S2.
     if envelope.httpStatus >= AudDErrorCodes.httpClientErrorFloor && envelope.jsonBody == nil {

@@ -646,7 +646,7 @@ func Audd_parseCallbackObject(_ raw: [String: Any], rawText: String? = nil) thro
 }
 
 /// Append `?return=<csv>` (or `&return=`) to a callback URL. Throws on conflict
-/// — refusing to silently overwrite. See spec §4.1 (set_callback_url).
+/// — refusing to silently overwrite.
 func addReturnToURL(_ url: String, returnMetadata: [String]?) throws -> String {
     guard let returnMetadata, !returnMetadata.isEmpty else { return url }
     let metadata = returnMetadata.joined(separator: ",")

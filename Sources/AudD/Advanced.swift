@@ -1,7 +1,7 @@
 // Advanced namespace — lyrics search + raw-request escape hatch.
 //
 // Reach this only via `audd.advanced.*` — deliberately not on the main client.
-// Per spec C2: Advanced uses RECOGNITION retry policy (find_lyrics is metered
+// Advanced uses the RECOGNITION retry policy (find_lyrics is metered
 // and must not double-bill on read-timeout-after-upload).
 // `@preconcurrency import` for Foundation/FoundationNetworking — see AudD.swift
 // for the rationale (URL/URLSession Sendable gap on Linux/Swift 5.10).

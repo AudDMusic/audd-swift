@@ -96,7 +96,7 @@ final class HTTPClient: @unchecked Sendable {
     }
 
     /// Update the api_token used for subsequent requests. In-flight requests
-    /// continue with whatever token they snapshotted. Spec §7.10.
+    /// continue with whatever token they snapshotted.
     func setApiToken(_ newToken: String) {
         tokenLock.lock(); defer { tokenLock.unlock() }
         _apiToken = newToken

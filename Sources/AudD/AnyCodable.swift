@@ -1,8 +1,8 @@
 // AnyCodable — small inline wrapper that lets us decode/encode JSON values of
 // arbitrary shape so unknown fields round-trip through the `extras` accessor.
 //
-// Spec §5.2: every typed model exposes both typed fields we know about today
-// AND an `extras: [String: AnyCodable]` accessor for unknown keys.
+// Every typed model has typed fields and an `extras: [String: AnyCodable]`
+// accessor for the fields outside the typed surface.
 import Foundation
 
 /// A type-erased JSON value usable from `Codable`.
