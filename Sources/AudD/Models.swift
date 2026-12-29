@@ -788,6 +788,9 @@ public struct StreamCallbackSong: Sendable, Equatable, Decodable {
             : nil
         self.extras = try decodeExtras(from: decoder, knownKeys: CodingKeys.self)
     }
+
+    /// A song without any values.
+    static let empty = try! JSONDecoder().decode(StreamCallbackSong.self, from: Data("{}".utf8))
 }
 
 /// One recognition event from a stream callback or longpoll.
@@ -851,6 +854,137 @@ public struct StreamCallbackMatch: Sendable, Equatable, Decodable {
         self.alternatives = alternatives
         self.extras = extras
         self.rawResponse = rawResponse
+    }
+}
+
+/// One stored play of a song on a stream: what the callback for it had, plus
+/// ``playID`` and ``startTime``. Code for a callback's match also works with a
+/// play: pass it ``match``.
+public struct StreamPlay: Sendable, Equatable, Decodable {
+    /// The ID of the play. It's the same in every request, so you can use it
+    /// as a key.
+    public let playID: String?
+
+    /// When the play started, in seconds since 1970. ``timestamp`` has the
+    /// same time as text, in UTC.
+    public let startTime: Int?
+
+    public let match: StreamCallbackMatch
+
+    public var radioID: Int? { match.radioID }
+    public var timestamp: String? { match.timestamp }
+
+    /// In seconds. `nil` for streams that you added with `callbacks: "before"`.
+    public var playLength: Int? { match.playLength }
+
+    /// The top match. A play without a song has one without any values here.
+    public var song: StreamCallbackSong { match.song ?? .empty }
+
+    /// Other candidates for the same play. See ``StreamCallbackMatch``.
+    public var alternatives: [StreamCallbackSong] { match.alternatives }
+
+    public var extras: [String: AnyCodable] { match.extras }
+
+    /// The play as the API returned it.
+    public var rawResponse: AnyCodable? { match.rawResponse }
+
+    enum CodingKeys: String, CodingKey {
+        case playID = "play_id"
+        case startTime = "start_time"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.playID = decodeLenient(String.self, forKey: .playID, in: c)
+        self.startTime = decodeLenient(Int.self, forKey: .startTime, in: c)
+        let match = try StreamCallbackMatch(from: decoder)
+        self.match = StreamCallbackMatch(
+            radioID: match.radioID,
+            timestamp: match.timestamp,
+            playLength: match.playLength,
+            song: match.song,
+            alternatives: match.alternatives,
+            extras: match.extras.filter { CodingKeys(rawValue: $0.key) == nil },
+            rawResponse: try decodeRawResponse(from: decoder)
+        )
+    }
+}
+
+/// One page of stored plays.
+public struct StreamPlaysPage: Sendable, Equatable, Decodable {
+    public let plays: [StreamPlay]
+
+    /// Pass it as `cursor` to get the next page. `nil` on the last page.
+    public let nextCursor: String?
+
+    public let extras: [String: AnyCodable]
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case plays
+        case nextCursor = "next_cursor"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.plays = decodeArrayIfPresent(StreamPlay.self, forKey: .plays, in: c)
+        let cursor = decodeLenient(String.self, forKey: .nextCursor, in: c)
+        self.nextCursor = cursor == "" ? nil : cursor
+        self.extras = try decodeExtras(from: decoder, knownKeys: CodingKeys.self)
+    }
+}
+
+/// One row of an airplay report: how often a song was played. A text without
+/// a value is `""`.
+public struct StreamReportRow: Sendable, Equatable, Decodable {
+    /// The stream, if the report is grouped by stream.
+    public let radioID: Int?
+
+    /// The day (`YYYY-MM-DD`) in the time zone of the report, if it's grouped
+    /// by day.
+    public let date: String?
+
+    public let artist: String
+    public let title: String
+    public let album: String
+    public let label: String
+    public let isrc: String
+    public let upc: String
+
+    /// Only for songs from your custom catalog.
+    public let audioID: Int?
+
+    /// How many times the song was played.
+    public let plays: Int
+
+    /// The length of all these plays together, in seconds. A play without a
+    /// length adds nothing, for example each play of a stream that you added
+    /// with `callbacks: "before"`.
+    public let playLength: Int
+
+    public let extras: [String: AnyCodable]
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case radioID = "radio_id"
+        case date, artist, title, album, label, isrc, upc
+        case audioID = "audio_id"
+        case plays
+        case playLength = "play_length"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.radioID = decodeLenient(Int.self, forKey: .radioID, in: c)
+        self.date = decodeLenient(String.self, forKey: .date, in: c)
+        self.artist = decodeLenient(String.self, forKey: .artist, in: c) ?? ""
+        self.title = decodeLenient(String.self, forKey: .title, in: c) ?? ""
+        self.album = decodeLenient(String.self, forKey: .album, in: c) ?? ""
+        self.label = decodeLenient(String.self, forKey: .label, in: c) ?? ""
+        self.isrc = decodeLenient(String.self, forKey: .isrc, in: c) ?? ""
+        self.upc = decodeLenient(String.self, forKey: .upc, in: c) ?? ""
+        self.audioID = decodeLenient(Int.self, forKey: .audioID, in: c)
+        self.plays = decodeLenient(Int.self, forKey: .plays, in: c) ?? 0
+        self.playLength = decodeLenient(Int.self, forKey: .playLength, in: c) ?? 0
+        self.extras = try decodeExtras(from: decoder, knownKeys: CodingKeys.self)
     }
 }
 

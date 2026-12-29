@@ -8,7 +8,7 @@ This repository is the official Swift package for the AudD music recognition API
 - `Sources/AudD/AudD.swift`: the `AudD` actor (`recognize`, `recognizeEnterprise`, namespaces) and `AudDEvent`
 - `Sources/AudD/Models.swift`: response models and lenient decoding (`decodeLenient`)
 - `Sources/AudD/Errors.swift`: `AudDError` and `AudDErrorKind`
-- `Streams.swift`, `LongpollConsumer.swift`, `CustomCatalog.swift`, `Advanced.swift`: streams, longpoll, custom catalog, the `advanced` namespace
+- `Streams.swift`, `StreamHistory.swift`, `LongpollConsumer.swift`, `CustomCatalog.swift`, `Advanced.swift`: streams, stored plays and airplay reports, longpoll, custom catalog, the `advanced` namespace
 - `HTTPClient.swift`, `RetryPolicy.swift`, `Source.swift`, `Logger.swift`: transport, retry classes, sources, logging
 - `Version.swift`: `AudDVersion.current`; `AudD.docc/`: the DocC catalog
 - `Tests/AudDTests/`: XCTest tests; HTTP goes through `MockURLProtocol.swift`; `Fixtures/` holds their data

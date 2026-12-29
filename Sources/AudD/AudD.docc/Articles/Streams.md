@@ -133,6 +133,40 @@ await withTaskGroup(of: Void.self) { group in
 
 This carries no api_token; the category alone authorizes the subscription.
 
+### Past plays and airplay reports
+
+AudD stores the plays of your streams for 13 months, so you can also read them
+later, without a server of your own.
+``Streams/plays(radioIDs:from:to:order:pageSize:extraParameters:)`` goes through
+all the plays in a time range:
+
+```swift
+let start = ISO8601DateFormatter().date(from: "2026-12-20T00:00:00Z")!
+let end = ISO8601DateFormatter().date(from: "2026-12-27T00:00:00Z")!
+
+for try await play in try audd.streams.plays(radioIDs: [42], from: start, to: end) {
+    print(play.timestamp ?? "", play.song.artist ?? "", "—", play.song.title ?? "")
+}
+```
+
+Code that takes a callback's match works with ``StreamPlay/match``.
+``Streams/playsPage(radioIDs:from:to:order:limit:cursor:extraParameters:)``
+returns a single page.
+
+``Streams/report(from:to:radioIDs:groupBy:timezone:extraParameters:)`` counts
+the plays of each song:
+
+```swift
+for row in try await audd.streams.report(from: start, to: end, groupBy: "song") {
+    print(row.plays, row.artist, "—", row.title)
+}
+```
+
+``Streams/reportFile(from:to:format:radioIDs:groupBy:timezone:extraParameters:)``
+gets the report as a CSV or Excel file. A report can cover up to 92 days. Plays
+are stored only while your account has a callback URL
+(`https://audd.tech/empty/` is enough).
+
 ## Topics
 
 ### Stream management
@@ -151,3 +185,11 @@ This carries no api_token; the category alone authorizes the subscription.
 - ``LongpollPoll``
 - ``LongpollOptions``
 - ``LongpollConsumer``
+
+### Past plays and airplay reports
+
+- ``StreamPlays``
+- ``StreamPlay``
+- ``StreamPlaysPage``
+- ``StreamReportRow``
+- ``StreamReportFile``

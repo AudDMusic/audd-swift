@@ -64,9 +64,9 @@ The full ``AudDErrorKind`` covers 25+ AudD numeric error codes. Highlights:
 - `.customCatalogAccess` — code 904 raised specifically from
   ``CustomCatalog/add(audioID:source:)``. The user-facing message includes a
   custom-catalog-vs.-recognition hint.
-- `.invalidRequest` — codes 50, 51, 600, 601, 602, 700, 701, 702, 906.
+- `.invalidRequest` — codes 50, 51, 600, 601, 602, 612, 700, 701, 702, 906.
 - `.invalidAudio` — codes 300, 400, 500.
-- `.rateLimit` — code 611, HTTP 429.
+- `.rateLimit` — codes 611, 613; HTTP 429.
 - `.streamLimit` — code 610.
 - `.notReleased` — code 907 (track not released yet).
 - `.blocked` — codes 19, 31337.

@@ -17,9 +17,9 @@ public enum AudDErrorKind: Sendable, Equatable {
     case quota                // 902
     case subscription         // 904, 905
     case customCatalogAccess  // 904 raised from custom_catalog.* specifically
-    case invalidRequest       // 50, 51, 600, 601, 602, 700, 701, 702, 906
+    case invalidRequest       // 50, 51, 600, 601, 602, 612, 700, 701, 702, 906
     case invalidAudio         // 300, 400, 500
-    case rateLimit            // 611, HTTP 429
+    case rateLimit            // 611, 613, HTTP 429
     case streamLimit          // 610
     case notReleased          // 907
     case blocked              // 19, 31337
@@ -142,13 +142,13 @@ func auddErrorKind(forCode code: Int) -> AudDErrorKind {
         return .quota
     case 904, 905:
         return .subscription
-    case 50, 51, 600, 601, 602, 700, 701, 702, 906:
+    case 50, 51, 600, 601, 602, 612, 700, 701, 702, 906:
         return .invalidRequest
     case 300, 400, 500:
         return .invalidAudio
     case 610:
         return .streamLimit
-    case 611:
+    case 611, 613:
         return .rateLimit
     case 907:
         return .notReleased

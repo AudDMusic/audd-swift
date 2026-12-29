@@ -42,7 +42,9 @@ is a convenience factory for the env-var path.
   for music recognition.
 - **Streams** — subscribe live audio streams and receive recognition events:
   ``Streams/add(url:radioID:callbacks:extraParameters:)``, ``Streams/longpoll(category:options:)``,
-  ``Streams/parseCallback(_:)-swift.type.method``.
+  ``Streams/parseCallback(_:)-swift.type.method``. Or read the plays later:
+  ``Streams/plays(radioIDs:from:to:order:pageSize:extraParameters:)``,
+  ``Streams/report(from:to:radioIDs:groupBy:timezone:extraParameters:)``.
 - **Lyrics** — ``Advanced/findLyrics(_:)``.
 - **Inspection hook** — ``AudDEvent`` lifecycle events for `recognize` and
   `recognizeEnterprise`, delivered to an opt-in `onEvent` callback for tracing.
@@ -107,6 +109,11 @@ is a convenience factory for the env-var path.
 - ``LongpollPoll``
 - ``LongpollOptions``
 - ``LongpollConsumer``
+- ``StreamPlays``
+- ``StreamPlay``
+- ``StreamPlaysPage``
+- ``StreamReportRow``
+- ``StreamReportFile``
 
 ### Custom catalog and advanced
 

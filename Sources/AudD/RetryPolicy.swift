@@ -1,6 +1,7 @@
 // Cost-aware retry policy.
 //
-//   READ        — idempotent reads (streams.list, streams.getCallbackUrl):
+//   READ        — idempotent reads (streams.list, streams.getCallbackUrl,
+//                 stored plays, airplay reports):
 //                 retry on 408 / 429 / 5xx + any connection error.
 //   RECOGNITION — recognize, recognizeEnterprise, advanced.findLyrics, advanced.rawRequest:
 //                 retry when no connection could be made, and on 5xx.

@@ -60,25 +60,40 @@ public struct Streams: Sendable {
     /// Client for longpoll requests: its session allows the server's longest
     /// hold. Never adds the api_token.
     let longpollHTTP: HTTPClient
+    /// Client for stored plays and airplay reports: its session allows the
+    /// time they can take.
+    let historyHTTP: HTTPClient
     let apiBase: URL
     let readPolicy: RetryPolicy
     let mutatingPolicy: RetryPolicy
+    /// Where a time range without an end ends. Tests have a clock of their own.
+    var now: @Sendable () -> Date = { Date() }
 
-    init(http: HTTPClient, longpollHTTP: HTTPClient, apiBase: URL, readPolicy: RetryPolicy, mutatingPolicy: RetryPolicy) {
+    init(
+        http: HTTPClient, longpollHTTP: HTTPClient, historyHTTP: HTTPClient,
+        apiBase: URL, readPolicy: RetryPolicy, mutatingPolicy: RetryPolicy
+    ) {
         self.http = http
         self.longpollHTTP = longpollHTTP
+        self.historyHTTP = historyHTTP
         self.apiBase = apiBase
         self.readPolicy = readPolicy
         self.mutatingPolicy = mutatingPolicy
     }
 
-    private func endpoint(_ path: String) -> URL {
+    func endpoint(_ path: String) -> URL {
         return apiBase.appendingPathComponent(path).appendingPathComponent("/")
     }
 
-    private func post(_ path: String, fields: [String: String], policy: RetryPolicy) async throws -> Any? {
+    /// `http` and `timeout` are for the calls that need another client than
+    /// `self.http`, or another time limit than the client's.
+    func post(
+        _ path: String, fields: [String: String], policy: RetryPolicy,
+        http: HTTPClient? = nil, timeout: TimeInterval? = nil
+    ) async throws -> Any? {
+        let http = http ?? self.http
         let envelope = try await runWithRetry(policy: policy) {
-            return try await http.postURLEncoded(url: endpoint(path), fields: fields)
+            return try await http.postURLEncoded(url: endpoint(path), fields: fields, timeout: timeout)
         }
         let body = try decodeOrThrow(envelope)
         return body["result"]

@@ -35,6 +35,7 @@ final class RedactionTests: XCTestCase {
         let audd = try AudD(apiToken: token)
         assertNoToken(audd)
         assertNoToken(audd.streams)
+        assertNoToken(try audd.streams.plays())
         assertNoToken(audd.customCatalog)
         assertNoToken(audd.advanced)
         XCTAssertTrue(String(describing: audd).contains("<redacted>"))

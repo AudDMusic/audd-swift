@@ -116,6 +116,9 @@ public actor AudD {
     /// Longpoll requests: never carry the api_token, and their session allows
     /// the server's longest hold.
     private let httpLongpoll: HTTPClient
+    /// Stored plays and airplay reports, which can take longer than the other
+    /// standard calls.
+    private let httpHistory: HTTPClient
     /// Override base URL — used by the test harness to point at a mock.
     private let apiBase: URL
     private let enterpriseBase: URL
@@ -154,6 +157,7 @@ public actor AudD {
         self.httpStandard = HTTPClient(apiToken: token, timeouts: .standard, urlSession: urlSession)
         self.httpEnterprise = HTTPClient(apiToken: token, timeouts: .enterprise, urlSession: enterpriseURLSession ?? urlSession)
         self.httpLongpoll = HTTPClient(apiToken: token, timeouts: .longpoll, urlSession: urlSession, cancelsOnClose: true)
+        self.httpHistory = HTTPClient(apiToken: token, timeouts: .history, urlSession: urlSession)
         self.apiBase = apiBase
         self.enterpriseBase = enterpriseBase
         self.onEvent = onEvent
@@ -173,6 +177,7 @@ public actor AudD {
         httpStandard.setApiToken(newToken)
         httpEnterprise.setApiToken(newToken)
         httpLongpoll.setApiToken(newToken)
+        httpHistory.setApiToken(newToken)
     }
 
     /// Construct exclusively from the `AUDD_API_TOKEN` environment variable.
@@ -211,6 +216,7 @@ public actor AudD {
         httpStandard.close()
         httpEnterprise.close()
         httpLongpoll.close()
+        httpHistory.close()
     }
 
     // MARK: - Internal: retry policies
@@ -459,6 +465,7 @@ public actor AudD {
         Streams(
             http: httpStandard,
             longpollHTTP: httpLongpoll,
+            historyHTTP: httpHistory,
             apiBase: apiBase,
             readPolicy: readPolicy(),
             mutatingPolicy: mutatingPolicy()

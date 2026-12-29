@@ -26,6 +26,9 @@ struct HTTPRequestTimeouts: Sendable {
     /// ``longpollRequestMargin``. Each request also sets its own
     /// `timeoutInterval` from the poll's `timeout`.
     static let longpoll = HTTPRequestTimeouts(connect: 135.0, resource: 150.0)
+    /// For stored plays and airplay reports. The API gives up on a report after
+    /// 2 minutes.
+    static let history = HTTPRequestTimeouts(connect: 150.0, resource: 150.0)
 }
 
 /// Seconds a longpoll request waits beyond the poll's own `timeout` before the
@@ -143,7 +146,14 @@ final class HTTPClient: @unchecked Sendable {
     }
 
     /// POST `application/x-www-form-urlencoded`. Used for streams management.
-    func postURLEncoded(url: URL, fields: [String: String]) async throws -> HTTPResponseEnvelope {
+    /// Without a `timeout`, the client's own limit counts.
+    func postURLEncoded(url: URL, fields: [String: String], timeout: TimeInterval? = nil) async throws -> HTTPResponseEnvelope {
+        let (data, response) = try await sendURLEncoded(url: url, fields: fields, timeout: timeout)
+        return HTTPResponseEnvelope.parse(data: data, response: response)
+    }
+
+    /// The same for an answer that can be a file.
+    func sendURLEncoded(url: URL, fields: [String: String], timeout: TimeInterval? = nil) async throws -> (Data, URLResponse) {
         var allFields = fields
         allFields["api_token"] = apiToken
         let body = urlEncodedBody(fields: allFields)
@@ -153,10 +163,8 @@ final class HTTPClient: @unchecked Sendable {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue(UserAgent.string(), forHTTPHeaderField: "User-Agent")
         request.httpBody = body.data(using: .utf8)
-        request.timeoutInterval = timeouts.resource
-
-        let (data, response) = try await dataTask(request: request)
-        return HTTPResponseEnvelope.parse(data: data, response: response)
+        request.timeoutInterval = timeout ?? timeouts.resource
+        return try await dataTask(request: request)
     }
 
     /// GET without the api_token. Used for longpoll, which the category alone
