@@ -163,7 +163,7 @@ for row in try await audd.streams.report(from: start, to: end, groupBy: "song") 
 ```
 
 ``Streams/reportFile(from:to:format:radioIDs:groupBy:timezone:extraParameters:)``
-gets the report as a CSV or Excel file. A report can cover up to 92 days. Plays
+gets the report as a CSV or Excel file. A report can cover up to 93 days. Plays
 are stored only while your account has a callback URL
 (`https://audd.tech/empty/` is enough).
 

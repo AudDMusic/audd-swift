@@ -1,13 +1,14 @@
 // Cost-aware retry policy.
 //
 //   READ        — idempotent reads (streams.list, streams.getCallbackUrl,
-//                 stored plays, airplay reports):
+//                 stored plays, airplay reports, customCatalog.list):
 //                 retry on 408 / 429 / 5xx + any connection error.
 //   RECOGNITION — recognize, recognizeEnterprise, advanced.findLyrics, advanced.rawRequest:
 //                 retry when no connection could be made, and on 5xx.
 //                 DO NOT retry after a timeout or a lost connection: the server
 //                 may already have the audio (cost protection).
-//   MUTATING    — streams.setCallbackUrl, streams.add, streams.delete:
+//   MUTATING    — streams.setCallbackUrl, streams.add, streams.delete,
+//                 customCatalog.delete:
 //                 retry only when no connection could be made.
 //                 DO NOT retry on 5xx, after a timeout or a lost connection
 //                 (the change may have been made).

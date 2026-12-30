@@ -988,6 +988,29 @@ public struct StreamReportRow: Sendable, Equatable, Decodable {
     }
 }
 
+/// A song in your custom catalog, from ``CustomCatalog/list()``.
+public struct CatalogSong: Sendable, Equatable, Decodable {
+    /// The ID that you added the song with.
+    public let audioID: Int?
+
+    /// How long the song is, in milliseconds.
+    public let durationMs: Int?
+
+    public let extras: [String: AnyCodable]
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case audioID = "audio_id"
+        case durationMs = "duration_ms"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.audioID = decodeLenient(Int.self, forKey: .audioID, in: c)
+        self.durationMs = decodeLenient(Int.self, forKey: .durationMs, in: c)
+        self.extras = try decodeExtras(from: decoder, knownKeys: CodingKeys.self)
+    }
+}
+
 /// The lifecycle-event variant of a stream callback (e.g. "stream stopped",
 /// "can't connect"). Distinct from a recognition match.
 public struct StreamCallbackNotification: Sendable, Equatable, Decodable {

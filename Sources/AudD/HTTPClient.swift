@@ -29,6 +29,9 @@ struct HTTPRequestTimeouts: Sendable {
     /// For stored plays and airplay reports. The API gives up on a report after
     /// 2 minutes.
     static let history = HTTPRequestTimeouts(connect: 150.0, resource: 150.0)
+    /// For a custom catalog. The API can take a minute to answer an upload, and
+    /// the file has to get there first.
+    static let catalog = HTTPRequestTimeouts(connect: 300.0, resource: 300.0)
 }
 
 /// Seconds a longpoll request waits beyond the poll's own `timeout` before the

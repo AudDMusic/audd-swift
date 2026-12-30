@@ -119,6 +119,7 @@ public actor AudD {
     /// Stored plays and airplay reports, which can take longer than the other
     /// standard calls.
     private let httpHistory: HTTPClient
+    private let httpCatalog: HTTPClient
     /// Override base URL — used by the test harness to point at a mock.
     private let apiBase: URL
     private let enterpriseBase: URL
@@ -158,6 +159,7 @@ public actor AudD {
         self.httpEnterprise = HTTPClient(apiToken: token, timeouts: .enterprise, urlSession: enterpriseURLSession ?? urlSession)
         self.httpLongpoll = HTTPClient(apiToken: token, timeouts: .longpoll, urlSession: urlSession, cancelsOnClose: true)
         self.httpHistory = HTTPClient(apiToken: token, timeouts: .history, urlSession: urlSession)
+        self.httpCatalog = HTTPClient(apiToken: token, timeouts: .catalog, urlSession: urlSession)
         self.apiBase = apiBase
         self.enterpriseBase = enterpriseBase
         self.onEvent = onEvent
@@ -178,6 +180,7 @@ public actor AudD {
         httpEnterprise.setApiToken(newToken)
         httpLongpoll.setApiToken(newToken)
         httpHistory.setApiToken(newToken)
+        httpCatalog.setApiToken(newToken)
     }
 
     /// Construct exclusively from the `AUDD_API_TOKEN` environment variable.
@@ -217,6 +220,7 @@ public actor AudD {
         httpEnterprise.close()
         httpLongpoll.close()
         httpHistory.close()
+        httpCatalog.close()
     }
 
     // MARK: - Internal: retry policies
@@ -320,7 +324,9 @@ public actor AudD {
 
         do {
             let body = try decodeOrThrow(envelope)
-            guard let result = body["result"] as? [String: Any] else {
+            // A list has all the matches in a custom catalog (`all=true`): the first one counts.
+            let first = (body["result"] as? [Any])?.first ?? body["result"]
+            guard let result = first as? [String: Any] else {
                 return nil
             }
             return try decode(RecognitionResult.self, from: result)
@@ -472,10 +478,16 @@ public actor AudD {
         )
     }
 
-    /// `audd.customCatalog.add(audioID: ..., source: ...)`.
+    /// `audd.customCatalog.add(audioID: ..., source: ...)`, `.list()`, `.delete(audioID: ...)`.
     public nonisolated var customCatalog: CustomCatalog {
-        // .critical policy: one attempt, never retried automatically.
-        CustomCatalog(http: httpStandard, apiBase: apiBase, uploadPolicy: criticalPolicy())
+        CustomCatalog(
+            http: httpCatalog,
+            apiBase: apiBase,
+            // .critical policy: one attempt, never retried automatically.
+            uploadPolicy: criticalPolicy(),
+            readPolicy: readPolicy(),
+            mutatingPolicy: mutatingPolicy()
+        )
     }
 
     /// `audd.advanced.findLyrics(...)`, `audd.advanced.rawRequest(...)`.

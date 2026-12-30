@@ -16,10 +16,10 @@ public enum AudDErrorKind: Sendable, Equatable {
     case authentication       // 900, 901, 903
     case quota                // 902
     case subscription         // 904, 905
-    case customCatalogAccess  // 904 raised from custom_catalog.* specifically
+    case customCatalogAccess  // 904, 905 raised from custom_catalog.* specifically
     case invalidRequest       // 50, 51, 600, 601, 602, 612, 700, 701, 702, 906
     case invalidAudio         // 300, 400, 500
-    case rateLimit            // 611, 613, HTTP 429
+    case rateLimit            // 611, 613, 614, HTTP 429
     case streamLimit          // 610
     case notReleased          // 907
     case blocked              // 19, 31337
@@ -131,6 +131,7 @@ enum AudDErrorCodes {
     static let httpClientErrorFloor = 400
     static let httpServerErrorFloor = 500
     static let httpRequestTimeout = 408
+    static let httpTooLarge = 413
     static let httpTooManyRequests = 429
 }
 
@@ -148,7 +149,7 @@ func auddErrorKind(forCode code: Int) -> AudDErrorKind {
         return .invalidAudio
     case 610:
         return .streamLimit
-    case 611, 613:
+    case 611, 613, 614:
         return .rateLimit
     case 907:
         return .notReleased
@@ -171,10 +172,10 @@ func brandedMessage(from result: Any?) -> String? {
     return parts.isEmpty ? nil : parts.joined(separator: " — ")
 }
 
-/// Override message for 904 raised from `custom_catalog.add` specifically.
+/// Override message for 904 and 905 raised from `custom_catalog.*` specifically.
 func customCatalogAccessMessage(serverMessage: String) -> String {
     return """
-    Adding songs to your custom catalog requires enterprise access that isn't enabled on your account.
+    Using a custom catalog requires enterprise access that isn't enabled on your account.
 
     Note: the custom-catalog endpoint is for adding songs to your private fingerprint database, not for music recognition. If you intended to identify music, use recognize(...) (or recognizeEnterprise(...) to scan beyond the first 12 seconds of a file) instead.
 
@@ -186,7 +187,7 @@ func customCatalogAccessMessage(serverMessage: String) -> String {
 
 /// Translate a server `status: error` body into an `AudDError.api(...)`.
 ///
-/// `customCatalogContext` flips a 904 from `.subscription` to `.customCatalogAccess`
+/// `customCatalogContext` flips a 904 or 905 from `.subscription` to `.customCatalogAccess`
 /// and rewrites the user-facing message.
 func makeAPIError(
     from body: [String: Any],

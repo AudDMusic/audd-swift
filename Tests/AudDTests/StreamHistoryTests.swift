@@ -693,12 +693,12 @@ final class StreamHistoryTests: XCTestCase {
 
     func testErrorsOfTheAPI() async throws {
         for call in calls() {
-            let (streams, server) = try makeStreams(.error(612, "at most 92 days"), .error(613))
+            let (streams, server) = try makeStreams(.error(612, "at most 93 days"), .error(613))
             let error = await failure { try await call.run(streams) }
             guard case .api(let detail) = error else { return XCTFail("\(call.name): \(String(describing: error))") }
             XCTAssertEqual(detail.errorCode, 612, call.name)
             XCTAssertEqual(detail.kind, .invalidRequest, call.name)
-            XCTAssertEqual(detail.message, "at most 92 days", call.name)
+            XCTAssertEqual(detail.message, "at most 93 days", call.name)
             XCTAssertEqual(server.fields.count, 1, call.name)
         }
         XCTAssertEqual(auddErrorKind(forCode: 613), .rateLimit)

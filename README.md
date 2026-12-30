@@ -473,9 +473,9 @@ swift package generate-documentation --target AudD
 > **The custom-catalog endpoint is NOT how you submit audio for music recognition.**
 > For recognition, use `recognize` (or `recognizeEnterprise` to scan beyond the
 > first 12 seconds of a file). The custom-catalog endpoint adds songs to your *private*
-> fingerprint database so future `recognize` calls on your account can
-> identify *your own* tracks.
-> Requires special access — contact api@audd.io.
+> fingerprint database.
+> Requires special access — contact api@audd.io. With this access, `recognize`
+> searches your songs instead of our music database.
 
 ```swift
 try await audd.customCatalog.add(audioID: 42, source: .url(URL(string: "https://my.song.mp3")!))

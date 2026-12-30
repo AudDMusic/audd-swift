@@ -177,7 +177,7 @@ final class ContractTests: XCTestCase {
         let ccErr = makeAPIError(from: body, httpStatus: 200, requestID: nil, customCatalogContext: true)
         if case let .api(detail) = ccErr {
             XCTAssertEqual(detail.kind, .customCatalogAccess)
-            XCTAssertTrue(detail.message.contains("Adding songs to your custom catalog"))
+            XCTAssertTrue(detail.message.contains("Using a custom catalog"))
         } else {
             XCTFail("expected api error")
         }

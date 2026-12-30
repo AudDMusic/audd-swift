@@ -70,7 +70,7 @@ extension Streams {
     /// - Parameters:
     ///   - radioIDs: the streams. All of your streams by default.
     ///   - from: plays that started at this time or later. 24 hours before `to`
-    ///     by default. The range can be up to 92 days long here.
+    ///     by default. The range can be up to 93 days long here.
     ///   - to: plays that started before this time. Now by default.
     ///   - order: `"asc"` for the oldest plays first (the default), `"desc"`
     ///     for the newest.
@@ -110,7 +110,7 @@ extension Streams {
     ///
     /// - Parameters:
     ///   - from: plays that started at this time or later.
-    ///   - to: plays that started before this time. The range can be up to 92
+    ///   - to: plays that started before this time. The range can be up to 93
     ///     days long.
     ///   - radioIDs: the streams. All of your streams by default.
     ///   - groupBy: `"stream,song,day"` (the default), `"stream,song"`,
@@ -191,7 +191,7 @@ public struct StreamPlays: AsyncSequence, Sendable {
         var requests: [[String: String]] = []
         var start = self.start
         let last = end ?? streams.now().timeIntervalSince1970
-        // One request can ask for at most 92 days. The last part is always
+        // One request can ask for at most 93 days. The last part is always
         // longer than a day: if the clock here is a bit fast, a short one could
         // begin in the API's future.
         while let begin = start, last - begin > 91 * day {
