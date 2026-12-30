@@ -224,9 +224,24 @@ final class ManagedSession: @unchecked Sendable {
             // Answers aren't cached. On Linux, cancelling a task while Foundation looks
             // for a cached answer can also end the program.
             config.urlCache = nil
+            #if canImport(FoundationNetworking)
+            self.session = URLSession(configuration: config, delegate: SentOnce(), delegateQueue: nil)
+            #else
             self.session = URLSession(configuration: config)
+            #endif
             self.ownsSession = true
         }
+    }
+
+    /// Whether a request that ends as cancelled, although its caller hasn't
+    /// cancelled it, has lost its connection: see ``SentOnce``.
+    var cancelsLostRequests: Bool {
+        #if canImport(FoundationNetworking)
+        lock.lock(); defer { lock.unlock() }
+        return ownsSession && !closed
+        #else
+        return false
+        #endif
     }
 
     /// A data task, or `nil` once an SDK-owned session has been closed. With a
@@ -265,6 +280,32 @@ final class ManagedSession: @unchecked Sendable {
     }
 }
 
+#if canImport(FoundationNetworking)
+/// Ends a request whose connection was closed before the answer came.
+///
+/// On Linux, if that connection was kept open from an earlier request, the HTTP
+/// library behind `URLSession` repeats the request by itself. It can't send the
+/// body again, so without this, the request would wait there until its time
+/// limit. The server might also have processed the first one already.
+private final class SentOnce: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        needNewBodyStream completionHandler: @escaping (InputStream?) -> Void
+    ) {
+        // On another queue: `cancel()` waits for the one that this is called on.
+        let request = Request(task: task)
+        DispatchQueue.global().async { request.task.cancel() }
+        completionHandler(nil)
+    }
+
+    /// A task can be cancelled from every thread.
+    private struct Request: @unchecked Sendable {
+        let task: URLSessionTask
+    }
+}
+#endif
+
 /// Thrown for a request on a client whose session was closed.
 struct ClientClosedError: LocalizedError {
     var errorDescription: String? {
@@ -284,8 +325,15 @@ func performDataTask(session: ManagedSession, request: URLRequest, bodyFile: URL
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(Data, URLResponse), Error>) in
             let made = session.makeDataTask(with: request, bodyFile: bodyFile) { data, response, error in
                 if let error {
-                    if handle.isCancelled, (error as? URLError)?.code == .cancelled {
+                    guard (error as? URLError)?.code == .cancelled else {
+                        return continuation.resume(throwing: error)
+                    }
+                    if handle.isCancelled {
                         continuation.resume(throwing: CancellationError())
+                    } else if session.cancelsLostRequests {
+                        continuation.resume(throwing: URLError(.networkConnectionLost, userInfo: [
+                            NSLocalizedDescriptionKey: "The connection was closed before the answer came.",
+                        ]))
                     } else {
                         continuation.resume(throwing: error)
                     }
