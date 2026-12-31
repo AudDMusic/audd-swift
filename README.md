@@ -17,7 +17,7 @@ The API itself is so simple that it can easily be used even without an SDK: [doc
 In `Package.swift`, add the package to `dependencies`:
 
 ```swift
-.package(url: "https://github.com/AudDMusic/audd-swift", from: "1.5.22"),
+.package(url: "https://github.com/AudDMusic/audd-swift", from: "1.6.0"),
 ```
 
 and its product to your target's `dependencies`:
@@ -131,7 +131,8 @@ tags plus `score`, `isrc`, `upc`, `audioID` (set on matches from your custom
 catalog, where `isCustomMatch` is `true`), and `startSeconds` / `endSeconds` —
 where the song plays in your file, in seconds. These are precise because
 `recognizeEnterprise` requests accurate offsets by default (pass
-`accurateOffsets: false` to opt out). The raw fragment-relative `startOffset` /
+`accurateOffsets: false` to opt out). If the response doesn't say where the song
+ends, `endSeconds` is `nil`. The raw fragment-relative `startOffset` /
 `endOffset` (milliseconds within the matched fragment) sit behind them. Access
 to `isrc`, `upc`, and `score` requires a Startup plan or higher — [contact
 us](mailto:api@audd.io) for enterprise features.
@@ -240,20 +241,24 @@ configuration, proxy, certificate pinning, or shared connection pool. The SDK
 adds its `User-Agent` header. The enterprise endpoint can optionally use a
 separate session — useful when you want a longer resource timeout for
 multi-hour file processing without affecting your standard-endpoint timeouts.
+If you set a session's `timeoutIntervalForResource`, leave at least 150 seconds
+for [airplay reports](#past-plays-and-airplay-reports), and 300 for uploads to the
+[custom catalog](#custom-catalog-advanced).
 
 **Retries.** Calls are classified by cost and retried accordingly:
 
 | Class | Endpoints | Retried on |
 |---|---|---|
-| Recognition | `recognize`, `recognizeEnterprise`, `advanced.*` | connection errors (DNS, connect, TLS, a timeout, a lost connection) and 5xx responses |
-| Read | `streams.list`, `streams.getCallbackURL`, longpoll | any network error, plus 408, 429, and 5xx |
-| Mutating | `streams.setCallbackURL`, `streams.add`, `streams.delete` | the same connection errors only — never 5xx (the change may already have been applied) |
+| Recognition | `recognize`, `recognizeEnterprise`, `advanced.*` | failures to connect (DNS, connect, TLS, no network) and 5xx responses |
+| Read | `streams.list`, `streams.getCallbackURL`, past plays, airplay reports, `customCatalog.list`, longpoll | any network error, plus 408, 429, and 5xx |
+| Mutating | `streams.setCallbackURL`, `streams.add`, `streams.delete`, `customCatalog.delete` | failures to connect only — never 5xx (the change may already have been applied) |
 | Critical | `customCatalog.add` | never retried automatically: check the error before sending it again (an upload to an `audioID` that already holds a song replaces it) |
 
-A timeout or a lost connection can also come after the upload, and a 5xx
-response always does, so a retry can send the audio again. `maxRetries` counts
-every attempt, the first one included: with `0` or `1`, every call is sent
-once. Cancelling the task that awaits a call cancels its request and throws
+A recognition that times out, or whose connection breaks after the audio was
+sent, isn't sent again, because the server may already have it. A 5xx response
+arrives after the upload, so each retry sends the audio again. `maxRetries`
+counts every attempt, the first one included: with `0` or `1`, every call is
+sent once. Cancelling the task that awaits a call cancels its request and throws
 `CancellationError`.
 
 **Inspection.** Pass `onEvent:` to receive an `AudDEvent` for every
@@ -275,8 +280,8 @@ when you want determinism (CLI tools, tests).
 ## Streams
 
 Real-time recognition off radio streams, broadcast feeds, and any other
-long-running URL. Configure once, then either receive callbacks on your server
-or poll for events.
+long-running URL. Configure once, then receive callbacks on your server, poll for
+events, or [read the plays later](#past-plays-and-airplay-reports).
 
 ```swift
 try await audd.streams.setCallbackURL("https://your.server/audd-callback")
@@ -292,7 +297,7 @@ The callback POSTs raw bytes; parse them into a typed match or notification:
 ```swift
 // In your webhook handler, given the raw POST body as `Data`:
 do {
-    switch try audd.streams.parseCallback(bodyData) {
+    switch try Streams.parseCallback(bodyData) {
     case .match(let match):
         print("\(match.song?.artist ?? "?") — \(match.song?.title ?? "?")")
     case .notification(let n):
@@ -312,9 +317,10 @@ A match is one play of a song. `match.song` is the top match;
 `match.alternatives` can have other candidates for the same play, sometimes
 with a different artist or title.
 
-`parseCallback(_:)` is a pure function and sends no request. Use it inside
-whichever HTTP framework receives your AudD callbacks (Vapor, Hummingbird,
-queue replay tool, etc.).
+`Streams.parseCallback(_:)` is a pure function: a server that only receives
+callbacks needs no client and no API token. Use it inside whichever HTTP
+framework receives your AudD callbacks (Vapor, Hummingbird, queue replay tool,
+etc.).
 
 #### Per-framework wiring
 
@@ -325,13 +331,11 @@ import AudD
 import Vapor
 
 func routes(_ app: Application) throws {
-    let audd = try AudD() // reads AUDD_API_TOKEN
-
     // By default, Vapor refuses a body over 16 KB. A callback with metadata can be larger.
     app.on(.POST, "audd-callback", body: .collect(maxSize: "1mb")) { req async -> HTTPStatus in
         do {
             let body = Data(buffer: req.body.data ?? ByteBuffer())
-            switch try audd.streams.parseCallback(body) {
+            switch try Streams.parseCallback(body) {
             case .match(let match):
                 req.logger.info("\(match.song?.artist ?? "?") — \(match.song?.title ?? "?")")
             case .notification(let n):
@@ -353,13 +357,12 @@ import AudD
 import Foundation
 import Hummingbird
 
-let audd = try AudD() // reads AUDD_API_TOKEN
 let router = Router()
 
 router.post("/audd-callback") { request, context -> HTTPResponse.Status in
     do {
         let body = try await request.body.collect(upTo: 1 << 20)
-        switch try audd.streams.parseCallback(Data(buffer: body)) {
+        switch try Streams.parseCallback(Data(buffer: body)) {
         case .match(let match):
             context.logger.info("\(match.song?.artist ?? "?") — \(match.song?.title ?? "?")")
         case .notification(let n):
@@ -457,6 +460,56 @@ await withTaskGroup(of: Void.self) { group in
 subscription. The returned `LongpollPoll` exposes the same
 `matches` / `notifications` / `errors` streams as the authenticated path.
 
+### Past plays and airplay reports
+
+AudD stores the plays of your streams for 13 months, so you can also read
+them later, without a server of your own. `streams.plays(...)` goes through
+all the plays in a time range:
+
+```swift
+import Foundation
+
+let start = ISO8601DateFormatter().date(from: "2026-12-20T00:00:00Z")!
+let end = ISO8601DateFormatter().date(from: "2026-12-27T00:00:00Z")!
+
+for try await play in try audd.streams.plays(radioIDs: [42], from: start, to: end) {
+    print(play.timestamp ?? "", play.song.artist ?? "", "—", play.song.title ?? "")
+}
+```
+
+A play has everything that a match from a callback has, and also a `playID`
+and a `startTime`. Code that takes a callback's match works with
+`play.match`. Leave out the `radioIDs` to get the plays of all your streams.
+Without times, you get the last 24 hours. `playsPage(...)` returns a single
+page with a `nextCursor`, for example for a web page with a "Next" button.
+
+`streams.report(...)` counts the plays of each song:
+
+```swift
+for row in try await audd.streams.report(from: start, to: end, groupBy: "song") {
+    print(row.plays, row.artist, "—", row.title)
+}
+```
+
+Without `groupBy`, there's a row for each stream, song and day. The days are
+in UTC, or in the time zone that you set as `timezone`, for example
+`Europe/Berlin`. If you set one, let the report begin and end at midnight
+there, too: otherwise, the first and the last day aren't complete.
+
+`streams.reportFile(...)` gets the report as a CSV or Excel file:
+
+```swift
+let file = try await audd.streams.reportFile(from: start, to: end, format: "xlsx")
+try file.content.write(to: URL(fileURLWithPath: file.filename))
+```
+
+A report can cover up to 93 days, and `plays(...)` any number of days. The
+first stored plays are from December 19, 2026, and plays are stored only
+while your account has a callback URL (`https://audd.tech/empty/` is
+enough). The
+[docs](https://docs.audd.io/streams#past-plays-and-airplay-reports) have all
+the fields.
+
 ## Documentation
 
 Full DocC reference ships with the SDK at
@@ -479,7 +532,15 @@ swift package generate-documentation --target AudD
 
 ```swift
 try await audd.customCatalog.add(audioID: 42, source: .url(URL(string: "https://my.song.mp3")!))
+
+for song in try await audd.customCatalog.list() {
+    print(song.audioID ?? 0, song.durationMs ?? 0)
+}
+
+try await audd.customCatalog.delete(audioID: 42)
 ```
+
+The formats and the limits are in the [documentation](https://docs.audd.io/upload_audio_endpoint).
 
 ## License
 
