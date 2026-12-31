@@ -430,12 +430,14 @@ public actor AudD {
                 // The chunk `offset` is the fragment's position in the user's
                 // file. Anchor each song's fragment-relative ms offsets to it so
                 // callers get an absolute position in seconds. `nil` base ⇒ leave
-                // the per-song seconds nil.
+                // the per-song seconds nil. No end offset ⇒ the end is unknown.
                 let baseMs = offsetToSeconds(chunkResult.offset).map { ($0 * 1000).rounded() }
                 for var song in chunkResult.songs {
                     if let baseMs {
                         song.startSeconds = (baseMs + Double(song.startOffset ?? 0)) / 1000
-                        song.endSeconds = (baseMs + Double(song.endOffset ?? 0)) / 1000
+                        if let end = song.endOffset, end != 0 {
+                            song.endSeconds = (baseMs + Double(end)) / 1000
+                        }
                     }
                     matches.append(song)
                 }

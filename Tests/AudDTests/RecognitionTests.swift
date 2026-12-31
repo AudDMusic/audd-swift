@@ -240,6 +240,17 @@ final class RecognitionTests: XCTestCase {
         }
     }
 
+    /// A match from a custom catalog can come without an end_offset. An end of
+    /// 0 would be before the start.
+    func testWithoutAnEndOffsetTheEndIsUnknown() async throws {
+        let body = #"{"status":"success","result":[{"offset":"00:24","songs":[{"audio_id":7,"start_offset":1},{"audio_id":8,"start_offset":1,"end_offset":0}]}]}"#
+        try await answered(body) { audd in
+            let matches = try await audd.recognizeEnterprise(.url(URL(string: "https://audd.tech/example.mp3")!), limit: 1)
+            XCTAssertEqual(matches.map(\.startSeconds), [24.001, 24.001])
+            XCTAssertEqual(matches.map(\.endSeconds), [nil, nil])
+        }
+    }
+
     /// The chunk `offset` anchors each song's fragment-relative offsets to its
     /// position in the user's file. Chunk "00:01:00" + startOffset 4200ms ⇒
     /// 64.2s; + endOffset 11800ms ⇒ 71.8s. A chunk with no offset ⇒ nil.

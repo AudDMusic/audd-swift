@@ -587,7 +587,8 @@ public struct EnterpriseMatch: Sendable, Equatable, Decodable {
 
     /// Where this song stops playing in the user's file, in seconds. Computed
     /// by anchoring the fragment-relative ``endOffset`` to the chunk's position
-    /// in the file. `nil` when the chunk offset is absent or unparseable.
+    /// in the file. `nil` when the chunk offset is absent or unparseable, or when
+    /// there is no ``endOffset``.
     public var endSeconds: Double?
 
     public let extras: [String: AnyCodable]
